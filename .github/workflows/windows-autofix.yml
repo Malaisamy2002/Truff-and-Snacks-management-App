@@ -1,4 +1,4 @@
-name: Auto-fix lint and formatting
+name: Auto-fix lint and formatting (windows)
 
 # Runs ESLint --fix (which also applies Prettier formatting to .ts/.tsx through
 # eslint-plugin-prettier) on every push to main and on pull requests from this
@@ -10,10 +10,14 @@ name: Auto-fix lint and formatting
 on:
   push:
     branches: [main]
+    paths:
+      - "windows/**"
   pull_request:
+    paths:
+      - "windows/**"
 
 concurrency:
-  group: autofix-${{ github.ref }}
+  group: autofix-windows-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -28,6 +32,9 @@ jobs:
        github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: windows
     steps:
       - uses: actions/checkout@v6
         with:
@@ -37,6 +44,7 @@ jobs:
         with:
           node-version: "22"
           cache: npm
+          cache-dependency-path: windows/package-lock.json
 
       - name: Install dependencies (exact lockfile)
         run: npm ci --no-audit --no-fund
@@ -46,7 +54,7 @@ jobs:
 
       - name: Commit fixes, if any
         run: |
-          if [ -n "$(git status --porcelain)" ]; then
+          if [ -n "$(git status --porcelain -- .)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             # Never commit workflow files; the built-in token may not change them.
@@ -54,6 +62,7 @@ jobs:
             git add -A -- . ':!.github'
             git diff --cached --quiet && { echo "Nothing to commit."; exit 0; }
             git commit -m "chore: auto-fix lint and formatting"
+            git pull --rebase
             git push
           else
             echo "Nothing to fix."

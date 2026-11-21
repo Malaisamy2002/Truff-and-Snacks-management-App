@@ -3,15 +3,21 @@ name: Windows CI and Release
 # Every push to main and every pull request runs the full quality gate.
 # Whenever the build job produces its artifacts, they are PUBLISHED automatically
 # as a GitHub Release (no manual step):
-#   - push to main  -> pre-release tagged build-<run number>
-#   - tag v0.1.0    -> release (tag must equal "version" in src-tauri/tauri.conf.json)
-#   - manual run    -> pre-release tagged build-<run number>
+#   - push to main  -> pre-release tagged windows-build-<run number>
+#   - tag windows-v0.1.0 -> release (tag must equal "windows-v" + "version" in windows/src-tauri/tauri.conf.json)
+#   - manual run    -> pre-release tagged windows-build-<run number>
 # Pull requests only build and upload the workflow artifact; they never publish.
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ["windows-v*"]
+    paths:
+      - "windows/**"
+      - ".github/workflows/windows-ci.yml"
   pull_request:
+    paths:
+      - "windows/**"
+      - ".github/workflows/windows-ci.yml"
   workflow_dispatch:
 
 concurrency:
@@ -39,14 +45,17 @@ jobs:
     name: Typecheck, lint, test, build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: windows
     steps:
       - uses: actions/checkout@v6
 
       - name: Tag must match the app version
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/windows-v')
         run: |
           VERSION=$(jq -r .version src-tauri/tauri.conf.json)
-          if [ "${GITHUB_REF_NAME#v}" != "$VERSION" ]; then
+          if [ "${GITHUB_REF_NAME#windows-v}" != "$VERSION" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match tauri.conf.json version $VERSION"
             exit 1
           fi
@@ -55,6 +64,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
+          cache-dependency-path: windows/package-lock.json
 
       - name: Install dependencies (exact lockfile)
         run: npm ci --no-audit --no-fund
@@ -92,6 +102,9 @@ jobs:
     name: Rust check and tests
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: windows
     steps:
       - uses: actions/checkout@v6
 
@@ -108,7 +121,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: windows/src-tauri
 
       # tauri-build needs the frontendDist folder to exist; the real build is
       # verified in the quality job, so a placeholder is enough here.
@@ -121,21 +134,21 @@ jobs:
       # fails if it is out of sync with Cargo.toml (fix: run `cargo update -w`
       # in src-tauri and commit Cargo.lock), so releases are reproducible.
       - name: cargo check
-        working-directory: src-tauri
+        working-directory: windows/src-tauri
         run: cargo check --locked --all-targets
 
       - name: cargo test
-        working-directory: src-tauri
+        working-directory: windows/src-tauri
         run: cargo test --locked
 
       # Advisory only: differences become a warning annotation, not a failure.
       # Make these strict by removing the "|| echo" parts.
       - name: cargo fmt (advisory)
-        working-directory: src-tauri
+        working-directory: windows/src-tauri
         run: cargo fmt --all -- --check || echo "::warning::rustfmt found formatting differences (advisory)"
 
       - name: cargo clippy (advisory)
-        working-directory: src-tauri
+        working-directory: windows/src-tauri
         run: cargo clippy --all-targets || echo "::warning::clippy reported problems (advisory)"
 
   # ---------------------------------------------------------------------------
@@ -149,6 +162,7 @@ jobs:
     defaults:
       run:
         shell: bash
+        working-directory: windows
     steps:
       - uses: actions/checkout@v6
 
@@ -156,12 +170,13 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
+          cache-dependency-path: windows/package-lock.json
 
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: windows/src-tauri
 
       - name: Install dependencies (exact lockfile)
         run: npm ci --no-audit --no-fund
@@ -222,10 +237,10 @@ jobs:
           exit $fail
 
       - uses: actions/upload-artifact@v7
-        if: always() && hashFiles('dist/*') != ''
+        if: always() && hashFiles('windows/dist/*') != ''
         with:
           name: windows-installer
-          path: dist/*
+          path: windows/dist/*
           if-no-files-found: error
           retention-days: 30
 
@@ -252,9 +267,9 @@ jobs:
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
-            echo "tag=build-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+            echo "tag=windows-build-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
           fi
-          if [ "${GITHUB_REF_TYPE}" != "tag" ] || [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+          if [ "${GITHUB_REF_TYPE}" != "tag" ] || [[ "${GITHUB_REF_NAME#windows-v}" == *-* ]]; then
             echo "pre=true" >> "$GITHUB_OUTPUT"
           else
             echo "pre=false" >> "$GITHUB_OUTPUT"
@@ -279,7 +294,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName \
-            --jq '[.[] | select(.tagName | startswith("build-"))] | .[10:] | .[].tagName' \
+            --jq '[.[] | select(.tagName | startswith("windows-build-"))] | .[10:] | .[].tagName' \
           | while read -r tag; do
               gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
             done
