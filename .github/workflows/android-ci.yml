@@ -6,6 +6,7 @@ name: Android CI and Release
 #   - push to main  -> pre-release tagged android-build-<run number>
 #   - tag android-v0.1.0 -> release (tag must equal "android-v" + "version" in android/src-tauri/tauri.conf.json)
 #   - manual run    -> pre-release tagged android-build-<run number>
+#                      (gh workflow run ... -f publish=false builds without publishing)
 # Pull requests only build and upload the workflow artifact; they never publish.
 on:
   push:
@@ -19,6 +20,11 @@ on:
       - "android/**"
       - ".github/workflows/android-ci.yml"
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish a GitHub pre-release (untick to only build and upload the workflow artifact)"
+        type: boolean
+        default: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -34,7 +40,6 @@ env:
   # The app computes business dates in IST; run tests in the same zone.
   TZ: "Asia/Kolkata"
   # Hard size gates: the build fails (and nothing is published) above these.
-  MAX_INSTALLER_MB: "10"   # Windows setup.exe
   MAX_APK_MB: "75"         # each Android APK (one per CPU architecture)
 
 jobs:
@@ -370,7 +375,9 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: [quality, rust, build-android]
-    if: github.event_name != 'pull_request'
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.event_name != 'workflow_dispatch' || inputs.publish)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
