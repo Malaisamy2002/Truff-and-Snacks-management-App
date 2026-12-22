@@ -4,14 +4,27 @@ import { buildDailyTable, type DailyTableDay } from "./daily-table";
 const soldAt = "2026-12-21T10:00:00.000Z";
 const refundedAt = "2026-12-22T10:00:00.000Z";
 const sale = (mode: "Cash" | "UPI") => ({
-  id: "s1", bill_no: "S-1", sale_date: soldAt, created_at: soldAt, items: [],
-  total: 500, tax_amount: 0, payment_mode: "Cash", cancelled: true,
-  is_refundable: true, refunded_at: refundedAt, refund_mode: mode,
+  id: "s1",
+  bill_no: "S-1",
+  sale_date: soldAt,
+  created_at: soldAt,
+  items: [],
+  total: 500,
+  tax_amount: 0,
+  payment_mode: "Cash",
+  cancelled: true,
+  is_refundable: true,
+  refunded_at: refundedAt,
+  refund_mode: mode,
   merged_into_bill_id: null,
 });
 const day = (date: string, mode: "Cash" | "UPI" = "Cash") =>
   buildDailyTable({
-    date, bookings: [], bills: [], payments: [], expenses: [],
+    date,
+    bookings: [],
+    bills: [],
+    payments: [],
+    expenses: [],
     sales: [sale(mode)],
   } as unknown as DailyTableDay).cash;
 

@@ -1,9 +1,15 @@
 /** Builds the "Quick summary" tab for list exports from the rows being exported. */
 import type { Worksheet } from "exceljs";
-import { drawOverview, SUMMARY_SHEET, topSix, type Overview } from "./summary-xlsx";
+import {
+  drawOverview,
+  SUMMARY_SHEET,
+  topSix,
+  type Overview,
+} from "./summary-xlsx";
 import type { ExportMeta, SheetRow, SheetSpec } from "./xlsx-build";
 
-const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const num = (v: unknown) =>
+  typeof v === "number" && Number.isFinite(v) ? v : 0;
 const sum = (rows: SheetRow[], ...keys: string[]) =>
   Math.round(
     rows.reduce((s, r) => s + keys.reduce((t, k) => t + num(r[k]), 0), 0) * 100,
@@ -12,7 +18,7 @@ const distinct = (rows: SheetRow[], key: string) =>
   new Set(rows.map((r) => r[key]).filter((v) => v !== "" && v !== undefined))
     .size;
 const live = (rows: SheetRow[]) =>
-  rows.filter((r) => !/cancel/i.test(String(r.Status ?? "")));
+  rows.filter((r) => !/cancel/i.test(String(r["Status"] ?? "")));
 
 function group(rows: SheetRow[], key: string, value: (r: SheetRow) => number) {
   const out = new Map<string, number>();
@@ -28,7 +34,7 @@ const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 /** Rows added up per month (per year beyond two years), oldest first. */
 function byPeriod(rows: SheetRow[], values: ((r: SheetRow) => number)[]) {
   const dated = rows.flatMap((r) => {
-    const s = String(r.Date ?? "");
+    const s = String(r["Date"] ?? "");
     const dmy = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(s);
     const iso = /^(\d{4})-(\d{2})/.exec(s);
     const key = dmy ? `${dmy[3]}-${dmy[2]}` : iso ? `${iso[1]}-${iso[2]}` : "";
@@ -39,7 +45,10 @@ function byPeriod(rows: SheetRow[], values: ((r: SheetRow) => number)[]) {
   for (const { key, r } of dated) {
     const k = byYear ? key.slice(0, 4) : key;
     const t = out.get(k) ?? values.map(() => 0);
-    out.set(k, values.map((f, i) => t[i]! + f(r)));
+    out.set(
+      k,
+      values.map((f, i) => t[i]! + f(r)),
+    );
   }
   return {
     head: byYear ? "Year" : "Month",
@@ -86,7 +95,11 @@ const BUILDERS: Record<string, (rows: SheetRow[]) => Parts> = {
         money("Cash", sum(rows, "Paid - Cash")),
         money("Online", sum(rows, "Paid - Online")),
       ],
-      trend: trendOf(rows, ["Total", "Paid"], [(r) => num(r.Total), (r) => num(r.Paid)]),
+      trend: trendOf(
+        rows,
+        ["Total", "Paid"],
+        [(r) => num(r["Total"]), (r) => num(r["Paid"])],
+      ),
       trendTitle: "Billed and paid",
       split: {
         title: "Paid and balance",
@@ -97,7 +110,7 @@ const BUILDERS: Record<string, (rows: SheetRow[]) => Parts> = {
   },
   // One "Turf" row per booking carries the money; snack rows are skipped.
   Bookings: (all) => {
-    const turf = all.filter((r) => r.Type === "Turf");
+    const turf = all.filter((r) => r["Type"] === "Turf");
     const rows = live(turf);
     // Money received counts even if the booking was cancelled later.
     const cash = sum(turf, "Total collected - Cash");
@@ -131,12 +144,16 @@ const BUILDERS: Record<string, (rows: SheetRow[]) => Parts> = {
         money("Cash", sum(all, "Paid - Cash")),
         money("Online", sum(all, "Paid - Online")),
       ],
-      trend: trendOf(rows, ["Amount", "Profit"], [(r) => num(r.Amount), (r) => num(r.Profit)]),
+      trend: trendOf(
+        rows,
+        ["Amount", "Profit"],
+        [(r) => num(r["Amount"]), (r) => num(r["Profit"])],
+      ),
       trendTitle: "Sales and profit",
       split: {
         title: "Top items by amount",
         header: ["Item", "Amount"],
-        rows: group(rows, "Item", (r) => num(r.Amount)),
+        rows: group(rows, "Item", (r) => num(r["Amount"])),
       },
     };
   },
@@ -148,12 +165,15 @@ const BUILDERS: Record<string, (rows: SheetRow[]) => Parts> = {
       money("Profit", sum(rows, "Profit")),
     ],
     // No dates here, so the bar table lists the top items by quantity.
-    trend: { header: ["Item", "Quantity"], rows: group(rows, "Item", (r) => num(r.Qty)) },
+    trend: {
+      header: ["Item", "Quantity"],
+      rows: group(rows, "Item", (r) => num(r["Qty"])),
+    },
     trendTitle: "Top items by quantity",
     split: {
       title: "Top items by revenue",
       header: ["Item", "Revenue"],
-      rows: group(rows, "Item", (r) => num(r.Revenue)),
+      rows: group(rows, "Item", (r) => num(r["Revenue"])),
     },
   }),
   Expenses: (rows) => spend("Expenses", rows),
@@ -165,12 +185,15 @@ const BUILDERS: Record<string, (rows: SheetRow[]) => Parts> = {
       money("Due", sum(rows, "Due")),
       money("On tab", sum(rows, "On tab")),
     ],
-    trend: { header: ["Customer", "Visits"], rows: group(rows, "Name", (r) => num(r.Visits)) },
+    trend: {
+      header: ["Customer", "Visits"],
+      rows: group(rows, "Name", (r) => num(r["Visits"])),
+    },
     trendTitle: "Most visits",
     split: {
       title: "Largest dues",
       header: ["Customer", "Due"],
-      rows: group(rows, "Name", (r) => num(r.Due)),
+      rows: group(rows, "Name", (r) => num(r["Due"])),
     },
   }),
   Teams: (rows) => {
@@ -183,7 +206,11 @@ const BUILDERS: Record<string, (rows: SheetRow[]) => Parts> = {
       ],
       trend: { header: ["Team", "Players"], rows: perTeam },
       trendTitle: "Players per team",
-      split: { title: "Player share", header: ["Team", "Players"], rows: perTeam },
+      split: {
+        title: "Player share",
+        header: ["Team", "Players"],
+        rows: perTeam,
+      },
     };
   },
 };
@@ -195,12 +222,12 @@ function spend(noun: string, rows: SheetRow[]): Parts {
       money("Total", sum(rows, "Amount")),
       count("Categories", distinct(rows, "Category")),
     ],
-    trend: trendOf(rows, [noun], [(r) => num(r.Amount)]),
+    trend: trendOf(rows, [noun], [(r) => num(r["Amount"])]),
     trendTitle: `${noun} over time`,
     split: {
       title: `${noun} by category`,
       header: ["Category", "Amount"],
-      rows: group(rows, "Category", (r) => num(r.Amount)),
+      rows: group(rows, "Category", (r) => num(r["Amount"])),
     },
   };
 }
@@ -209,7 +236,10 @@ function spend(noun: string, rows: SheetRow[]): Parts {
  * Puts a summary tab in front of a list export. Workbooks that already bring
  * their own layout (Reports), empty ones and contact lists stay as they are.
  */
-export function withSummary(sheets: SheetSpec[], meta: ExportMeta): SheetSpec[] {
+export function withSummary(
+  sheets: SheetSpec[],
+  meta: ExportMeta,
+): SheetSpec[] {
   const first = sheets[0];
   if (!first || sheets.some((s) => "build" in s) || !("rows" in first))
     return sheets;

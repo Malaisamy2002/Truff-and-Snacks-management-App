@@ -1070,8 +1070,9 @@ export function DashboardTab() {
                             {money(cashReconciliation.cashCollectedToday)} cash
                             collected −{" "}
                             {money(cashReconciliation.cashExpensesToday)} cash
-                            expenses − {money(cashReconciliation.cashRefundsToday)}{" "}
-                            cash refunds today. Count the till against this at
+                            expenses −{" "}
+                            {money(cashReconciliation.cashRefundsToday)} cash
+                            refunds today. Count the till against this at
                             closing.
                           </p>
                         </div>
@@ -1087,8 +1088,8 @@ export function DashboardTab() {
                           <p className="mt-3 text-xs text-destructive">
                             Changed after closing: saved{" "}
                             {money(todayClose.expectedInDrawer)}, now{" "}
-                            {money(cashReconciliation.expectedInDrawer)}. Use Edit
-                            closing to update.
+                            {money(cashReconciliation.expectedInDrawer)}. Use
+                            Edit closing to update.
                           </p>
                         )}
                       {todayClose && (
