@@ -753,7 +753,7 @@ A second refund on the same bill is refused.
   Dashboard "Pending dues" card uses its total, so they always agree. The
   Dashboard "Collect now" list and age buckets show bill/turf rows only; the
   card states the running-tab remainder separately (`list + tab remainder =
-  total`).
+total`).
 - `periodStats().dues` stays a per-period bill + turf figure and EXCLUDES
   running-tab money. Do not compare it with the Outstanding total; compare
   `pendingMoneyIndex().total - dues` with the tab part.

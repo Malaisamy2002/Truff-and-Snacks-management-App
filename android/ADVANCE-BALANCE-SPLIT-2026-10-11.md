@@ -6,13 +6,15 @@ Paid figure that included the balance, and a merged bill called ALL turf money
 "Advance paid".
 
 Definitions used everywhere now
-- Advance            = first collection (every part of a split within 1 s). Never becomes "total paid".
+
+- Advance = first collection (every part of a split within 1 s). Never becomes "total paid".
 - Payable after advances = grand total - advance.
-- Balance paid       = everything collected after the advance (printed only when both exist).
-- Paid               = advance + balance. Remaining = grand total - paid.
-- Mode               = split of ALL money in Paid (adds up to Paid).
+- Balance paid = everything collected after the advance (printed only when both exist).
+- Paid = advance + balance. Remaining = grand total - paid.
+- Mode = split of ALL money in Paid (adds up to Paid).
 
 Changes (display only - no schema, backup or money-calculation change)
+
 - lib/receipt-payments.ts: the receipt payment index is refreshed during render, not in an
   effect, so a receipt built right after a payment no longer uses the previous rows
   (that printed only the advance split/note beside the new Paid total).

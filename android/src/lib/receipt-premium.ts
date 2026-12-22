@@ -994,7 +994,10 @@ function renderCondensed(doc: ReceiptDoc, s: PrintSettings): jsPDF {
       // Court numbers and other line details, wrapped to the full roll width.
       if (line.sub) {
         pdf.setFontSize(smallFont);
-        for (const part of pdf.splitTextToSize(line.sub, contentW) as string[]) {
+        for (const part of pdf.splitTextToSize(
+          line.sub,
+          contentW,
+        ) as string[]) {
           pdf.text(part, marginX, y);
           y += smallFont * 0.62;
         }

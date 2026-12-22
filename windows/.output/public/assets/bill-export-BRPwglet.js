@@ -1,0 +1,1 @@
+import{Gn as e,Ir as t,Un as n,cn as r}from"./ops-BAelEivA.js";function i(i,a=[]){if(t(i))return{Paid:0,Balance:0,Status:`Cancelled`};let o=r(i);if(e(i,a))return{Paid:o,Balance:0,Status:`Moved to dues`};let s=n(i,a);return{Paid:o,Balance:s,Status:s>0?`Pending`:`Paid`}}export{i as t};

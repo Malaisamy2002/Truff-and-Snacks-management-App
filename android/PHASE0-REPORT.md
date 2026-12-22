@@ -6,15 +6,15 @@ pass). No production code was changed in Phase 0.
 
 ## Steps and results
 
-| # | Scenario | Result |
-|---|----------|--------|
-| S1 | Turf advance 0 + snack paid Cash, name typed, tab box off | Bill created: status `partial`, amount_paid 100, total 1100 |
-| S2 | Nothing paid anywhere (turf advance 0, snack On tab), name typed, tab box off | Bill created: status `unpaid`, amount_paid 0, payment_mode null. `billDue` = 1100, counted once |
-| S3 | Same as S2, tab box on | Bill created: `unpaid`, payment_mode "On tab", `billDue` 0, one 1100 charge on the tab. Counted once |
-| S4 | Same as S2 but customer name EMPTY | `mergeIntoBill` throws "Customer name is required for a merged bill" |
-| S5 | Merge the same booking twice | 2nd refused: "Booking B-1 is already on another bill"; merged booking leaves candidates (`isFinancialBooking` false) |
-| S6 | Booking whose balance is already on the tab | Still a candidate (`isFinancialBooking` true) |
-| S7 | Cancelled / No-show booking | Hidden from candidates |
+| #   | Scenario                                                                      | Result                                                                                                               |
+| --- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| S1  | Turf advance 0 + snack paid Cash, name typed, tab box off                     | Bill created: status `partial`, amount_paid 100, total 1100                                                          |
+| S2  | Nothing paid anywhere (turf advance 0, snack On tab), name typed, tab box off | Bill created: status `unpaid`, amount_paid 0, payment_mode null. `billDue` = 1100, counted once                      |
+| S3  | Same as S2, tab box on                                                        | Bill created: `unpaid`, payment_mode "On tab", `billDue` 0, one 1100 charge on the tab. Counted once                 |
+| S4  | Same as S2 but customer name EMPTY                                            | `mergeIntoBill` throws "Customer name is required for a merged bill"                                                 |
+| S5  | Merge the same booking twice                                                  | 2nd refused: "Booking B-1 is already on another bill"; merged booking leaves candidates (`isFinancialBooking` false) |
+| S6  | Booking whose balance is already on the tab                                   | Still a candidate (`isFinancialBooking` true)                                                                        |
+| S7  | Cancelled / No-show booking                                                   | Hidden from candidates                                                                                               |
 
 ## Verdict per suspect
 

@@ -5,6 +5,7 @@ No calculation changed: totals, tax, bookingDue, bookingCashCollected, drawer,
 Cash/Online split and revenue/dues reports read the same functions as before.
 
 ## App
+
 - `src/components/app/QuickPayRow.tsx`: shared `QuickPayControls` (Paid · Cash,
   Paid · UPI, Split cash + online, Part payment + Record). `QuickPayRow` (bills,
   incl. merged) keeps its API; new `TurfQuickPayRow` uses `useCollectBookingPayment`
@@ -17,6 +18,7 @@ Cash/Online split and revenue/dues reports read the same functions as before.
   split from payment rows (first collection = advance, later = remaining), split labels.
 
 ## Excel (`ReportsTab.tsx`, monthly + all-time exports)
+
 "Turf bookings" sheet, new columns appended after the old ones: Booking type,
 Advance (first payment), Remaining collected, Remaining collected - Cash/Online,
 Remaining collected on, Remaining status, Total collected - Cash/Online,
@@ -26,11 +28,13 @@ Payment date, Mode, Amount, Payment stage, Split pay, Booking type).
 "Outstanding dues" sheet: + Booking type, Remaining collected, Remaining status.
 
 ## Tests
+
 `src/lib/turf-payments.test.ts` (10 tests). Not yet run under vitest in this
 environment (no node_modules / network); logic was run against stubs: 10/10 pass.
 Run `npm test` and `npm run build` / tsc in both repos before shipping.
 
 ## Update: confirm pop-up + Layout & arrangement registration
+
 - Every turf quick-pay path (Paid · Cash, Paid · UPI, Split, Part payment) now ends in a
   "Confirm payment" pop-up showing the booking, each mode/amount and the due left after;
   nothing is recorded until Confirm. Split / Part still pick the modes first, then confirm.
@@ -43,6 +47,7 @@ Run `npm test` and `npm run build` / tsc in both repos before shipping.
 - Not registered (unchanged): the shared "Collect for ..." dialog (CollectPaymentDialog).
 
 ## Verification: no calculation changed
+
 - Files changed vs the uploaded zips: QuickPayRow.tsx, TurfTab.tsx, ReportsTab.tsx, layout-parts.ts,
   layout-registry-coverage.test.ts, plus new turf-payments.ts / turf-payments.test.ts. No change to
   dues.ts, payments.ts, collect.ts, biz.ts, money.ts, analytics.ts, merge*.ts, receipt*.ts or localdb.ts.

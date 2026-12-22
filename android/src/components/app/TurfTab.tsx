@@ -496,7 +496,14 @@ export function TurfTab({
     return () => {
       live = false;
     };
-  }, [courtsLoaded, bookingsLoaded, totalCourts, courtNames, qcCourts, bookings]);
+  }, [
+    courtsLoaded,
+    bookingsLoaded,
+    totalCourts,
+    courtNames,
+    qcCourts,
+    bookings,
+  ]);
 
   /**
    * Slot-grid marks (in the currently selected `interval`) that overlap an
@@ -649,7 +656,8 @@ export function TurfTab({
   // Drop picked courts that the current date and time can't take. A one-court
   // venue has nothing to choose, so its court is picked for you.
   useEffect(() => {
-    if (!courtsLoaded || savingRef.current || selectedSlots.length === 0) return;
+    if (!courtsLoaded || savingRef.current || selectedSlots.length === 0)
+      return;
     const { kept, removed } = prunePicked(pickedCourts, freeCourtIds);
     if (removed.length > 0) {
       setPickedCourts(kept);
@@ -669,9 +677,10 @@ export function TurfTab({
   ]);
 
   // Full hours at the hourly rate + a supported 30-minute remainder.
-  const turfAmount = rateRow && courts > 0
-    ? turfPrice(priceForDuration(rateRow, bookedMinutes), courts)
-    : 0;
+  const turfAmount =
+    rateRow && courts > 0
+      ? turfPrice(priceForDuration(rateRow, bookedMinutes), courts)
+      : 0;
   const gross = turfAmount;
   // Whole rupee, same as turfAmount — the discount field is free-text, so a
   // typed "50.5" would otherwise carry paise into a saved booking.

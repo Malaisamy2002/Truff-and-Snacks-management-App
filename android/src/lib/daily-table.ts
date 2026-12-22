@@ -1104,7 +1104,9 @@ export function buildDailyTableText(
   out.push(line(totalCells(table.totals)));
   for (const r of table.rows)
     if (r.customer)
-      out.push(`  ${r.time}${r.courts ? ` [${r.courts}]` : ""} - ${r.customer}${r.phone ? ` ${r.phone}` : ""}`);
+      out.push(
+        `  ${r.time}${r.courts ? ` [${r.courts}]` : ""} - ${r.customer}${r.phone ? ` ${r.phone}` : ""}`,
+      );
   for (const r of table.rows)
     if (r.notes && r.kind !== "snacks") out.push(`  ${r.time}: ${r.notes}`);
   out.push(`Expenses (${table.expenseList.length}):`);

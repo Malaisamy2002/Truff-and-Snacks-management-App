@@ -58,4 +58,5 @@ document numbers are rebuilt from restored rows on every restore.
 - `src/components/app/` — tab UI
 - `docs/` — calculation rules, formula report, verification notes
 - `src-tauri/` — desktop shell (Windows printing, keyring, capabilities)
+
 # Test-android-

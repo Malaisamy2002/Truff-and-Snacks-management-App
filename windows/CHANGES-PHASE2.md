@@ -1,17 +1,19 @@
 # Phase 2 - one cancel model (turf, snacks, invoices)
 
 ## Two live bugs found and fixed first (unit tests could never see them)
+
 1. `useSnackSales` dropped `cancelled` when mapping rows to the UI type, so a
    voided snack sale still looked live to the Dashboard, Reports and
    Outstanding. Fixed via exported `toSnackSale`.
 2. `useTurfBookings` dropped `refunded_at` / `refund_mode`, so a refunded
    advance never left the refundable liability and never reached the drawer
    outflow. Fixed via exported `toTurfBooking`.
-Both mappers now have a test that fails if a stored field is dropped again.
-Expect Dashboard / Reports numbers to change on real data where a sale was
-voided or an advance refunded: they were wrong before.
+   Both mappers now have a test that fails if a stored field is dropped again.
+   Expect Dashboard / Reports numbers to change on real data where a sale was
+   voided or an advance refunded: they were wrong before.
 
 ## What changed
+
 - `src/lib/record-state.ts` (no imports) + `src/lib/bill-state.ts`:
   `isLive`, `isCancelled` (turf Cancelled AND No-show, snack cancelled, bill
   cancelled), `isPending`, `pendingAmount`, `pendingLabel`. The core sits in
@@ -40,10 +42,12 @@ voided or an advance refunded: they were wrong before.
 - docs/calculation-rules.md updated.
 
 ## Tests added (both repos)
+
 bill-state.test.ts (9), cancel-flows.test.ts (16 + 1 expected-fail),
 cancelled-model.test.ts (9).
 
 ## Rules I was unsure about (please decide)
+
 1. **F-DRAWER (real, pre-existing).** Cash received and refunded the same day
    leaves the drawer at -500, not 0: a refunded receipt is dropped from the
    Cash/UPI split AND the refund is subtracted. This is the existing turf rule

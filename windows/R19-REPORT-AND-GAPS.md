@@ -7,6 +7,7 @@ Applies to both trees. Source files are identical for every file listed below.
 **Likely cause (not reproduced on a device):** `ExpensesTab.openReceipt` handed the photo to an external viewer on Windows (`openPath`, allowed only under `$DOCUMENT/**` in `src-tauri/capabilities/default.json`) and to an Android intent. Both can fail silently. The Investments tab uses an in-app dialog and works.
 
 **Changes**
+
 - `src/components/app/ExpensesTab.tsx`: `openReceipt` now shows the in-app preview first on every platform and falls back to the external viewer. The add/edit form gets a "View attached photo" button. The preview dialog has an "Open in photo viewer" button on desktop.
 - `src/lib/expenses.ts` `receiptPreviewUrl`: sniffs the image type from the bytes when a stored blob has no type, and on desktop prefers the sniffed type over the file extension.
 

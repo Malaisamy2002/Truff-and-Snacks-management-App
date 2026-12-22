@@ -3,8 +3,9 @@
 New file: src/lib/remaining-summary.ts (+ remaining-summary.test.ts) in both trees.
 
 Printed on every bill / booking / snack bill:
-- "Payable after advances"  = grand total - advances (only when an advance was taken), above "Paid"
-- "Remaining to be paid"    = grand total - paid, ALWAYS printed (Rs 0 when settled). Replaces "Balance due" (same value).
+
+- "Payable after advances" = grand total - advances (only when an advance was taken), above "Paid"
+- "Remaining to be paid" = grand total - paid, ALWAYS printed (Rs 0 when settled). Replaces "Balance due" (same value).
 - Note after payment, e.g. "Received Rs 2,240 via UPI on 10-10-2026. Remaining Rs 0 - settled in full."
 - Payment receipt: "Balance before this payment" + the same note.
 - WhatsApp/copy text (receiptText, biz.ts) shows "Remaining to be paid".

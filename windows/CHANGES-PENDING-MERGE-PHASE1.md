@@ -1,6 +1,7 @@
 # Phase 1 - merged invoice with no payment (pending)
 
 ## What changed
+
 - `src/lib/merge.ts`
   - `MergeInput.dueMode: "pending" | "paid"` (new, optional). `putOnTab` is now
     optional and ignored when `dueMode` is given. No stored field added/renamed.
@@ -21,6 +22,7 @@
 - `docs/calculation-rules.md`: new "Pending merged bill" section.
 
 ## Tests added (both repos)
+
 `merge-pending.test.ts` (12) + `phase0-repro.test.ts` (7): zero payment, advance
 only, snacks paid + turf unpaid, source already on tab, merge twice refused,
 due counted once in Outstanding / Dashboard / Reports (`periodStats().dues`),
@@ -28,12 +30,14 @@ settle later, name/phone fallback, walk-in fallback, ASCII copy text, candidate
 grouping and mixed-customer detection.
 
 ## Results
+
 - Windows: tsc 0 errors, eslint 0 on changed files, vitest 1353/1353.
 - Android: tsc 0 errors, eslint 0 on changed files, vitest 1372/1372.
 - Not run: `r7-scale-30k` and `serialize-sink` (30k-photo memory stress tests,
   unrelated to money logic).
 
 ## Rules I was unsure about (please confirm)
+
 1. Status when the sources already collected something: spec says "status
    unpaid, amount_paid = money really collected". I kept the app's existing
    rule: `unpaid` only when nothing was collected, `partial` when some was.

@@ -1,0 +1,1 @@
+function e(e,t){window.dispatchEvent(new CustomEvent(`nav:goto`,{detail:{tab:e,customerName:t?.name,customerPhone:t?.phone??null}}))}export{e as t};

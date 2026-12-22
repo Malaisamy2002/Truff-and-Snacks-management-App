@@ -99,11 +99,7 @@ export function TimeSlotPicker({
   const showCourtCounts = venueCourts > 1;
   // Includes removed courts that the booking being edited still holds.
   const courtIds = sortCourtIds([
-    ...new Set([
-      ...courtIdsFor(venueCourts),
-      ...pickedCourts,
-      ...freeCourtIds,
-    ]),
+    ...new Set([...courtIdsFor(venueCourts), ...pickedCourts, ...freeCourtIds]),
   ]);
   const freeSet = new Set(freeCourtIds);
   // Renamed courts need wider buttons; default "Court N" shows the number only.

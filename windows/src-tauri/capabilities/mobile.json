@@ -30,15 +30,15 @@
     "fs:allow-write-text-file",
     {
       "identifier": "fs:scope",
-      "allow": [{ "path": "$APPDATA/TurfApp/**" }, { "path": "$APPLOCALDATA/TurfApp/**" }]
+      "allow": [
+        { "path": "$APPDATA/TurfApp/**" },
+        { "path": "$APPLOCALDATA/TurfApp/**" }
+      ]
     },
 
     {
       "identifier": "opener:allow-open-url",
-      "allow": [
-        { "url": "https://wa.me/**" },
-        { "url": "upi://**" }
-      ]
+      "allow": [{ "url": "https://wa.me/**" }, { "url": "upi://**" }]
     },
 
     "android-save:default"
