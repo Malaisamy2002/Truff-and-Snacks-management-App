@@ -1085,7 +1085,7 @@ export async function printReceipt(
         /* fall through to window.open below */
       }
     }
-    const preview = window.open(url, "_blank", "noopener");
+    const preview = window.open(url, "_blank");
     if (!preview) {
       toast.error(failureMessage, {
         description: isDesktop()

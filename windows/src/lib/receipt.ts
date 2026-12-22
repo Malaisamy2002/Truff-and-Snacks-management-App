@@ -1002,8 +1002,13 @@ export async function previewReceipt(
     return result.saved;
   }
 
+  if (isDesktop()) {
+    await printReceipt(doc, s);
+    return true;
+  }
+
   const url = pdf.output("bloburl") as unknown as string;
-  const preview = window.open(url, "_blank", "noopener");
+  const preview = window.open(url, "_blank");
   if (!preview) {
     toast.error("Couldn't open preview", {
       description: "Allow pop-ups for the app, then try again.",
@@ -1139,8 +1144,8 @@ export async function printReceipt(
   // "Preview before print": open the PDF in a normal tab so the person can
   // check the layout and pick their printer from the browser's own dialog,
   // instead of jumping straight into a hidden-iframe silent print.
-  if (s.previewBeforePrint) {
-    const preview = window.open(url, "_blank", "noopener");
+  if (s.previewBeforePrint && !isDesktop()) {
+    const preview = window.open(url, "_blank");
     if (!preview) {
       toast.error("Couldn't open print preview", {
         description: "Allow pop-ups for the app, then try again.",
@@ -1188,7 +1193,7 @@ export async function printReceipt(
     if (!printed) break;
   }
   if (!printed) {
-    const preview = window.open(url, "_blank", "noopener");
+    const preview = window.open(url, "_blank");
     if (!preview) toast.error("Couldn't open receipt for printing");
     else window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     return;
