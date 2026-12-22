@@ -42,7 +42,7 @@
  * Decisions made by this module (see the spec's open questions):
  *  - Target file is this one (loadtest.ts); verificationSeed.ts stays a small
  *    hand-auditable 2-month dataset.
- *  - The venue is seeded with 3 courts (LOAD_TEST_COURTS).
+ *  - The venue is seeded with 10 courts (LOAD_TEST_COURTS).
  *  - 6 records are pushed onto tabs on the final day (LAST_DAY_TAB_RECORDS).
  *  - The benchmark is a SINGLE-run result over the one seeded year (no
  *    year-over-year table).
@@ -86,6 +86,13 @@ import { priceForDuration } from "./ops";
 import { turfPrice } from "./courts";
 import { localDateStr } from "./utils";
 import {
+  COURT_NAMES,
+  FIRST_NAMES,
+  SURNAMES,
+  TEAM_NAMES,
+  TEAM_NOTES,
+} from "./seed-profile";
+import {
   bookingPaymentRows,
   pickBookingScenario,
   primaryMode,
@@ -103,7 +110,11 @@ export const LT_ID = "lt-";
 /** Payment modes a single-tender load-test bill may carry (index picked by billRand). */
 const SINGLE_BILL_MODES = ["Cash", "UPI", "Card"] as const;
 /** Courts the seeded venue has: a slot can hold at most this many bookings. */
-export const LOAD_TEST_COURTS = 3;
+export const LOAD_TEST_COURTS = 10;
+/** Courts 1-3 carry the normal traffic; the rest are booked now and then, so
+ * the seeded year stays about the same size as with three courts. */
+const BUSY_COURTS = 3;
+const QUIET_COURT_PULL = 0.1;
 const LT_SLOT_DURATIONS_BACKUP_KEY = "loadtest:slot_durations_backup";
 /** How many of the final day's records are pushed onto customer tabs. */
 export const LAST_DAY_TAB_RECORDS = 6;
@@ -125,6 +136,10 @@ const FORCED_COVERAGE = [
   { courts: 3, hours: 1, scenario: "B1" as const, discount: 100 },
   { courts: 2, hours: 2, scenario: "B2" as const, discount: 10 },
   { courts: 3, hours: 2, scenario: "B11" as const, discount: 0 },
+  // A hand-picked set of courts that are not next to each other.
+  { courts: 3, hours: 1, scenario: "B1" as const, discount: 0, ids: [1, 3, 7] },
+  // The whole venue at once.
+  { courts: 10, hours: 1, scenario: "B2" as const, discount: 0 },
 ] as const;
 
 /** The seven bookable hourly slots, in the same "h:mm AM/PM" label format
@@ -167,7 +182,9 @@ export function estimatedRows(mix: LoadTestMix, months = 12) {
   const m = LOAD_TEST_MIXES[mix];
   const days = Math.max(1, Math.round(months * 30.4375));
   const bookings = Math.round(
-    days * LOAD_TEST_SLOTS.length * LOAD_TEST_COURTS * m.occupancy,
+    days * LOAD_TEST_SLOTS.length *
+      (BUSY_COURTS + (LOAD_TEST_COURTS - BUSY_COURTS) * QUIET_COURT_PULL) *
+      m.occupancy,
   );
   const sales = Math.round(days * m.sales);
   return {
@@ -209,62 +226,6 @@ const pad = (n: number, width = 5) => String(n).padStart(width, "0");
 /* ------------------------------------------------------------------ */
 /* Name / item catalogues                                              */
 /* ------------------------------------------------------------------ */
-
-const FIRST_NAMES = [
-  "Arjun",
-  "Vikram",
-  "Rahul",
-  "Sneha",
-  "Priya",
-  "Karthik",
-  "Divya",
-  "Sanjay",
-  "Meera",
-  "Aditya",
-  "Nikhil",
-  "Pooja",
-  "Ramesh",
-  "Anita",
-  "Suresh",
-  "Deepak",
-  "Kavya",
-  "Manoj",
-  "Lakshmi",
-  "Harish",
-  "Ganesh",
-  "Ritu",
-  "Naveen",
-  "Swathi",
-  "Vishal",
-  "Anjali",
-  "Prakash",
-  "Neha",
-  "Kiran",
-  "Gopal",
-];
-
-const SURNAMES = [
-  "Sharma",
-  "Reddy",
-  "Nair",
-  "Iyer",
-  "Patel",
-  "Kumar",
-  "Menon",
-  "Rao",
-  "Verma",
-  "Pillai",
-  "Chopra",
-  "Joshi",
-  "Desai",
-  "Bose",
-  "Gupta",
-  "Shetty",
-  "Naidu",
-  "Mehta",
-  "Kulkarni",
-  "Banerjee",
-];
 
 const SNACK_CATALOGUE: {
   name: string;
@@ -554,10 +515,7 @@ export async function seedLoadTestData(
       allow_30: previousValue["allow_30"] !== false,
       allow_60: previousValue["allow_60"] !== false,
       total_courts: LOAD_TEST_COURTS,
-      court_names: Array.from(
-        { length: LOAD_TEST_COURTS },
-        (_, i) => `Court ${i + 1}`,
-      ),
+      court_names: COURT_NAMES.slice(0, LOAD_TEST_COURTS),
     },
     updated_at: nowIso(),
   });
@@ -663,7 +621,14 @@ export async function seedLoadTestData(
           const chance =
             forcedCoverage && s === 0 && court === 1
               ? 1
-              : cfg.occupancy * busy * slotPull * (court === 1 ? 1 : 0.7);
+              : cfg.occupancy *
+                busy *
+                slotPull *
+                (court === 1
+                  ? 1
+                  : court <= BUSY_COURTS
+                    ? 0.7
+                    : QUIET_COURT_PULL);
           if (bookingRand() > chance) continue;
           const cust = pickCustomer();
           const rate = weekend ? 1400 : 1200;
@@ -671,7 +636,9 @@ export async function seedLoadTestData(
             forcedCoverage && s === 0 && court === 1
               ? forcedCoverage.courts
               : 1;
+          // A guaranteed coverage shape keeps exactly its own court count.
           while (
+            !(forcedCoverage && s === 0 && court === 1) &&
             courtsUsed < LOAD_TEST_COURTS - court + 1 &&
             !consumedCells.has(`${s}:${court + courtsUsed}`) &&
             bookingRand() < 0.12
@@ -689,7 +656,11 @@ export async function seedLoadTestData(
               if (consumedCells.has(`${s + 1}:${c}`)) nextFree = false;
             if (nextFree) hours = 2;
           }
-          for (let c = court; c < court + courtsUsed; c++) {
+          const picked =
+            forcedCoverage && s === 0 && court === 1 && "ids" in forcedCoverage
+              ? [...forcedCoverage.ids]
+              : Array.from({ length: courtsUsed }, (_, i) => court + i);
+          for (const c of picked) {
             consumedCells.add(`${s}:${c}`);
             if (hours === 2) consumedCells.add(`${s + 1}:${c}`);
           }
@@ -978,10 +949,8 @@ export async function seedLoadTestData(
             start_time: slot.start,
             end_time: hours === 2 ? LOAD_TEST_SLOTS[s + 1]!.end : slot.end,
             courts: courtsUsed,
-            court_ids: Array.from(
-              { length: courtsUsed },
-              (_, i) => `c${court + i}`,
-            ),
+            court_ids: picked.map((c) => `c${c}`),
+            court_labels: picked.map((c) => COURT_NAMES[c - 1] ?? `Court ${c}`),
             snacks: [],
             snacks_total: 0,
             turf_amount: turfAmount,
@@ -1149,7 +1118,7 @@ export async function seedLoadTestData(
         if (paymentEntries.length && !isCancelled && mode !== "On tab") {
           payments.push(
             ...paymentEntries.map((e, i) => ({
-              id: `${LT_ID}pay-${pad(++seq, 7)}`,
+              id: `${LT_ID}pay-s-${pad(++seq, 7)}`,
               parent_type: "snack_sale" as const,
               parent_id: id,
               amount: e.amount,
@@ -1260,7 +1229,7 @@ export async function seedLoadTestData(
         if (entries.length) {
           payments.push(
             ...entries.map((e, i) => ({
-              id: `${LT_ID}pay-${pad(++seq, 7)}`,
+              id: `${LT_ID}pay-s-${pad(++seq, 7)}`,
               parent_type: "bill" as const,
               parent_id: id,
               amount: e.amount,
@@ -1271,7 +1240,7 @@ export async function seedLoadTestData(
           );
           if (scenario === "later")
             payments.push({
-              id: `${LT_ID}pay-${pad(++seq, 7)}`,
+              id: `${LT_ID}pay-s-${pad(++seq, 7)}`,
               parent_type: "bill",
               parent_id: id,
               amount: gross - paid,
@@ -2127,20 +2096,33 @@ export async function seedLoadTestData(
   const teamRows = ancillaryCustomers.map((c, i) => ({
     id: `${LT_ID}team-${i}`,
     customer_id: c.id,
-    name: i % 3 === 0 ? `Unicode टीम ${i}` : `Load Team ${i}`,
-    notes: null,
+    name:
+      i % 3 === 0
+        ? `${c.name} टीम`
+        : `${c.name.split(" ")[0]} ${TEAM_NAMES[i % TEAM_NAMES.length]}`,
+    notes: i % 4 === 0 ? TEAM_NOTES[(i / 4) % TEAM_NOTES.length]! : null,
     created_at: anchorDate + "T08:00:00.000Z",
     updated_at: anchorDate + "T08:00:00.000Z",
-    deleted_at: null,
+    deleted_at:
+      i >= ancillaryCustomers.length - 5 ? anchorDate + "T09:00:00.000Z" : null,
   }));
   await db.teams.bulkPut(teamRows);
   const playerRows = teamRows.flatMap((t, i) =>
     Array.from({ length: i < 3 ? 26 : 10 }, (_, j) => ({
       id: `${LT_ID}player-${i}-${j}`,
       team_id: t.id,
-      name: j === 0 ? `José खिलाड़ी ${i}` : `Player ${i}-${j}`,
-      phone: `9${String((i * 37 + j) % 1000000000).padStart(9, "0")}`,
-      notes: null,
+      // The first player is the captain: the customer who owns the team.
+      name:
+        j === 0
+          ? ancillaryCustomers[i]!.name
+          : j === 1
+            ? `José खिलाड़ी ${i}`
+            : `${FIRST_NAMES[(i + j) % FIRST_NAMES.length]} ${SURNAMES[(i * 3 + j) % SURNAMES.length]}`,
+      phone:
+        j === 0
+          ? ancillaryCustomers[i]!.phone
+          : `9${String((i * 37 + j) % 1000000000).padStart(9, "0")}`,
+      notes: j === 0 ? "Captain" : null,
       created_at: anchorDate + "T08:00:00.000Z",
       updated_at: anchorDate + "T08:00:00.000Z",
     })),
@@ -2186,7 +2168,8 @@ export async function seedLoadTestData(
       category: investmentCategories[i % investmentCategories.length]!,
       created_at: `${day}T08:00:00.000Z`,
       updated_at: `${day}T08:00:00.000Z`,
-      deleted_at: null,
+      // A few deleted entries, to check they stay out of lists and totals.
+      deleted_at: i % 20 === 19 ? `${day}T09:00:00.000Z` : null,
     };
   });
   await db.investments.bulkPut(investmentRows);
@@ -2195,19 +2178,103 @@ export async function seedLoadTestData(
       id: `${LT_ID}event-${i}`,
       kind: i % 3 === 0 ? "reminder" : i % 3 === 1 ? "meeting" : "event",
       title: `Load event ${i}`,
-      notes: null,
+      notes: i % 4 === 0 ? "Call the customer to confirm" : null,
       start_at: `${anchorDate}T10:00:00.000Z`,
-      end_at: null,
+      end_at: i % 3 === 0 ? null : `${anchorDate}T11:00:00.000Z`,
       all_day: false,
       remind_before_minutes: 15,
       repeat: i % 5 === 0 ? "weekly" : "none",
       status: "pending",
-      color: null,
+      color: i % 6 === 0 ? "#3b5fcc" : null,
       customer_id: customerRows[i]?.id ?? null,
       created_at: anchorDate + "T08:00:00.000Z",
       updated_at: anchorDate + "T08:00:00.000Z",
     })),
   );
+
+  // Refunds: half of the refundable cancelled bookings get their advance back
+  // the next day. A cash refund leaves that day's drawer, so its close moves too.
+  {
+    const due = (await db.turf_bookings.where("id").startsWith(LT_ID).toArray())
+      .filter(
+        (b) =>
+          b.status === "Cancelled" &&
+          b.is_refundable === true &&
+          b.advance_paid > 0,
+      )
+      .filter((_, i) => i % 2 === 0);
+    const cashOut = new Map<string, number>();
+    for (const b of due) {
+      const next = new Date(Date.parse(b.created_at) + 86400000).toISOString();
+      if (next.slice(0, 10) > anchorDate) continue;
+      b.refunded_at = next;
+      b.refund_mode = cashOut.size % 3 === 2 ? "UPI" : "Cash";
+      const day = next.slice(0, 10);
+      cashOut.set(
+        day,
+        (cashOut.get(day) ?? 0) +
+          (b.refund_mode === "Cash" ? rupees(b.advance_paid) : 0),
+      );
+    }
+    await db.turf_bookings.bulkPut(due);
+    const closes = (
+      await db.day_closes.where("id").startsWith(LT_ID).toArray()
+    ).filter((c) => cashOut.has(c.day));
+    for (const c of closes) {
+      c.expected_in_drawer -= cashOut.get(c.day)!;
+      c.counted_cash = c.expected_in_drawer + c.variance;
+    }
+    await db.day_closes.bulkPut(closes);
+    const past = (
+      await db.day_close_history.where("id").startsWith(LT_ID).toArray()
+    ).filter((h) => cashOut.has(h.day));
+    for (const h of past) {
+      h.previous_expected_in_drawer -= cashOut.get(h.day)!;
+      h.previous_counted_cash -= cashOut.get(h.day)!;
+    }
+    await db.day_close_history.bulkPut(past);
+  }
+
+  // Bill photos on every tenth investment and every twenty-fifth bill.
+  {
+    const bills = (await db.bills.where("id").startsWith(LT_ID).toArray())
+      .filter((_, i) => i % 25 === 0);
+    const investments = investmentRows.filter((_, i) => i % 10 === 0);
+    const attach = async (
+      row: { receipt_path?: string | null },
+      photo: Parameters<typeof makeReceiptRows>[0],
+    ) => {
+      const r = await makeReceiptRows(photo);
+      row.receipt_path = r.path;
+      await db.receipts.put({
+        path: r.path,
+        blob: r.blob,
+        created_at: photo.created_at,
+      });
+      await db.receipt_hashes.put(r.hash);
+      counts.receipts += 1;
+      counts.receiptHashes += 1;
+      rowCount += 2;
+    };
+    for (const b of bills)
+      await attach(b, {
+        id: b.id,
+        spent_at: b.bill_date.slice(0, 10),
+        created_at: b.created_at,
+        amount: b.total,
+        description: b.invoice_no,
+      });
+    for (const v of investments)
+      await attach(v, {
+        id: v.id,
+        spent_at: v.investment_date,
+        created_at: v.created_at,
+        amount: v.amount,
+        description: v.note,
+      });
+    await db.bills.bulkPut(bills);
+    await db.investments.bulkPut(investments);
+  }
 
   await resyncCounters();
 

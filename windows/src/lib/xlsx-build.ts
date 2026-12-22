@@ -17,6 +17,7 @@ import {
   styleTableHeader,
   styleTitleBand,
   styleTotalsRow,
+  wrappedLines,
 } from "./xlsx-style";
 
 export type SheetRow = Record<string, string | number>;
@@ -41,6 +42,8 @@ export type SheetSpec =
       title?: string;
       /** Skip the SUBTOTAL totals row. */
       noTotals?: boolean;
+      /** One-row sheets: list it as Measure | Value instead of one wide row. */
+      transpose?: boolean;
     }
   | { name: string; build: (ws: Worksheet) => void };
 
@@ -125,7 +128,10 @@ function styleFlatSheet(
         k,
         rows.map((r) => r[k]),
       ),
-      moneyIdx.has(i) ? `${k} (${symbol})`.length + 3 : 0,
+      moneyIdx.has(i) ? `${k} (${symbol})`.length + 4 : 0,
+      moneyIdx.has(i) && !NOT_SUMMABLE.test(k)
+        ? fitWidth("", [rows.reduce((s, r) => s + (r[k] as number), 0)]) + 2
+        : 0,
     );
     if (moneyIdx.has(i)) {
       const decimals = rows.some(
@@ -135,6 +141,25 @@ function styleFlatSheet(
         if (rn > headerRow) cell.numFmt = inrFormat({ decimals });
       });
     }
+  });
+
+  // Row heights: Excel does not grow rows by itself for a generated file.
+  const linesIn = (rowNo: number) =>
+    Math.max(
+      ...keys.map((_, i) => {
+        const v = ws.getCell(rowNo, i + 1).value;
+        return typeof v === "string"
+          ? wrappedLines(v, ws.getColumn(i + 1).width ?? 12)
+          : 1;
+      }),
+    );
+  ws.getRow(headerRow).height = Math.max(24, linesIn(headerRow) * 15 + 8);
+  rows.forEach((_, ri) => {
+    const rowNo = headerRow + 1 + ri;
+    ws.getRow(rowNo).height = Math.min(
+      409,
+      Math.max(20, linesIn(rowNo) * 15 + 5),
+    );
   });
 
   // Title band last, so it can be sized from the real column widths. Same
@@ -199,7 +224,13 @@ function styleFlatSheet(
       to: { row: lastData, column: keys.length },
     };
   }
-  ws.views = [{ state: "frozen", ySplit: headerRow, showGridLines: false }];
+  // Wide sheets also keep the first columns (ID / date / name) on screen,
+  // unless those are so wide they would fill a small screen.
+  const firstTwo = (ws.getColumn(1).width ?? 0) + (ws.getColumn(2).width ?? 0);
+  const xSplit = keys.length > 8 ? (firstTwo <= 36 ? 2 : 1) : 0;
+  ws.views = [
+    { state: "frozen", xSplit, ySplit: headerRow, showGridLines: false },
+  ];
 
   // Conditional formatting: dues in red, status words coloured.
   keys.forEach((k, i) => {
@@ -256,6 +287,71 @@ function styleFlatSheet(
     headerRow,
     footerText: meta.shopName,
   });
+  // Too wide to shrink onto one page legibly: print across pages instead.
+  const totalWidth = keys.reduce(
+    (s, _, i) => s + (ws.getColumn(i + 1).width ?? 12),
+    0,
+  );
+  if (totalWidth > 180) {
+    ws.pageSetup.fitToPage = false;
+    ws.pageSetup.pageOrder = "overThenDown";
+    if (xSplit) ws.pageSetup.printTitlesColumn = xSplit === 2 ? "A:B" : "A:A";
+  }
+}
+
+/** A one-row table as a two-column "Measure | Value" list. */
+function styleTransposedSheet(
+  ws: Worksheet,
+  row: SheetRow,
+  title: string,
+  meta: ExportMeta,
+) {
+  const symbol = meta.currencySymbol?.trim() || "₹";
+  const entries = Object.entries(row);
+  const top = meta.shopName ? 4 : 1;
+  ws.getColumn(1).width = Math.max(...entries.map(([k]) => k.length)) + 8;
+  ws.getColumn(2).width = Math.max(
+    18,
+    fitWidth(
+      "Value",
+      entries.map(([, v]) => v),
+    ),
+  );
+  ws.getCell(top, 1).value = "Measure";
+  ws.getCell(top, 2).value = "Value";
+  styleTableHeader(ws, top, 2, { rightCols: new Set([2]) });
+  entries.forEach(([k, v], i) => {
+    const r = top + 1 + i;
+    const money = typeof v === "number" && isMoneyHeader(k);
+    ws.getCell(r, 1).value = money ? `${k} (${symbol})` : k;
+    ws.getCell(r, 2).value = v;
+    styleBodyRow(ws, r, 2, i % 2 === 1);
+    ws.getCell(r, 2).alignment = {
+      vertical: "middle",
+      horizontal: "right",
+      indent: 1,
+    };
+    if (money)
+      ws.getCell(r, 2).numFmt = inrFormat({ decimals: !Number.isInteger(v) });
+    ws.getRow(r).height = 20;
+  });
+  if (meta.shopName) {
+    const subtitle = [
+      title,
+      meta.periodLabel,
+      `Generated ${formatStamp(new Date())}`,
+    ]
+      .filter(Boolean)
+      .join("  ·  ");
+    styleTitleBand(
+      ws,
+      bandSpan(ws, 2, meta.shopName, subtitle),
+      meta.shopName,
+      subtitle,
+    );
+  }
+  ws.views = [{ showGridLines: false }];
+  setPrintSetup(ws, { landscape: false, footerText: meta.shopName });
 }
 
 /** Fills `wb` from the sheet specs. Pure w.r.t. saving — used by tests too. */
@@ -278,7 +374,11 @@ export function fillWorkbook(
     }
     const hasData = s.rows.length > 0;
     const rows = hasData ? s.rows : [{ Info: "No records" }];
-    styleFlatSheet(ws, rows, hasData, s, meta);
+    if (s.transpose && s.rows.length === 1) {
+      styleTransposedSheet(ws, s.rows[0]!, s.title ?? s.name, meta);
+    } else {
+      styleFlatSheet(ws, rows, hasData, s, meta);
+    }
   }
   // Chart Data (if a Dashboard registered one) goes last; the first tab stays active.
   writeChartDataSheet(wb);

@@ -20,7 +20,7 @@ import {
 import { tabBalanceOf, tabKey, type TabEntry } from "./tabs";
 import { cancelInvoice, unmergeBill, type CancelScope } from "./merge";
 import type { MoneyDecision } from "./record-state";
-import { removePaymentsForParents } from "./payments";
+import { effectivePaymentEntries, removePaymentsForParents } from "./payments";
 import {
   db,
   newId,
@@ -193,29 +193,6 @@ export async function updateBillStatus({
    * received amount is paid back to the customer (see below). */
   refund?: { refund_mode?: "Cash" | "UPI" };
 }) {
-  // Moving a paid/partly paid bill back to unpaid un-receives money. That
-  // must be an explicit refund (paid back from the drawer), never a silent
-  // deletion of the receipts.
-  let refundPatch: Record<string, unknown> = {};
-  if (status === "unpaid") {
-    const current = await db.bills.get(id);
-    const held = current ? billCollected(current as unknown as Bill) : 0;
-    if (current && held > 0) {
-      if (!refund)
-        throw new Error(
-          `Rs ${held} has been received on this bill. Refund it to mark the bill unpaid.`,
-        );
-      if (current.refunded_at)
-        throw new Error(
-          "A refund is already recorded on this bill, so it cannot be refunded again.",
-        );
-      refundPatch = {
-        refunded_at: new Date().toISOString(),
-        refund_mode: refund.refund_mode ?? "Cash",
-        refund_amount: held,
-      };
-    }
-  }
   if (status === "partial") {
     const current = await db.bills.get(id);
     if (!current) throw new Error("Bill not found");
@@ -236,15 +213,55 @@ export async function updateBillStatus({
         ? {}
         : { payment_mode };
   await db.transaction("rw", db.bills, db.payments, async () => {
+    // Moving a paid/partly paid bill back to unpaid must be an explicit refund.
+    // Read inside the transaction so a double tap cannot refund twice.
+    let refundPatch: Record<string, unknown> = {};
+    if (status === "unpaid") {
+      const current = await db.bills.get(id);
+      const bill = current as unknown as Bill | undefined;
+      const held = bill ? billCollected(bill) : 0;
+      if (bill && held > 0) {
+        if (!refund)
+          throw new Error(
+            `Rs ${held} has been received on this bill. Refund it to mark the bill unpaid.`,
+          );
+        const rows = (await db.payments.where("parent_id").equals(id).toArray())
+          .filter((r) => r.parent_type === "bill");
+        // Keep what is being paid back: the drawer still needs the receipts.
+        const receipts = effectivePaymentEntries(
+          {
+            bill: [
+              {
+                id,
+                collected: held,
+                mode: bill.payment_mode ?? null,
+                date: bill.bill_date,
+              },
+            ],
+          },
+          rows,
+        ).map(({ amount, mode, received_at }) => ({ amount, mode, received_at }));
+        refundPatch = {
+          refund_history: [
+            ...(bill.refund_history ?? []),
+            {
+              refunded_at: new Date().toISOString(),
+              refund_mode: refund.refund_mode ?? "Cash",
+              amount: held,
+              receipts,
+            },
+          ],
+        };
+      }
+    }
     await db.bills.update(id, {
       status,
       amount_paid,
       ...modePatch,
       ...refundPatch,
     });
-    // Back to unpaid means the money is no longer received (it was just
-    // refunded above, which is recorded on the bill): the old receipts go
-    // too, or a later payment would pile onto stale rows.
+    // Back to unpaid means the money is no longer held: the receipts move
+    // into refund_history (above) and leave the live payment rows, or a later payment would pile onto stale rows.
     if (status === "unpaid") await removePaymentsForParents("bill", [id]);
   });
 }

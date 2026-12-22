@@ -79,6 +79,13 @@ export const UNIT_SHORT: Record<Unit, string> = {
  */
 export type BillStatus = "paid" | "unpaid" | "partial" | "cancelled";
 
+export type BillRefund = {
+  refunded_at: string;
+  refund_mode: "Cash" | "UPI";
+  amount: number;
+  receipts: { amount: number; mode: string; received_at: string }[];
+};
+
 export type Bill = {
   id: string;
   invoice_no: string;
@@ -110,6 +117,9 @@ export type Bill = {
   /** Amount refunded when it is not simply "everything held" (a paid bill moved
    * back to unpaid). Unset = the whole held amount. */
   refund_amount?: number;
+  /** Refunds made by moving a bill back to unpaid. Each keeps the receipts it
+   * paid back, so earlier days' drawer figures do not change. */
+  refund_history?: BillRefund[];
   payment_mode?: string | null;
   /** Display-only split of a merged bill; see lib/merge-breakdown.ts. */
   merged_breakdown?: MergedBreakdown | null;

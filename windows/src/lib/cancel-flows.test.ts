@@ -452,15 +452,13 @@ describe("mark a bill unpaid after money was received", () => {
     expect(row).toMatchObject({
       status: "unpaid",
       amount_paid: 0,
-      refund_amount: 200,
-      refund_mode: "Cash",
     });
-    expect(row?.refunded_at).toBeTruthy();
+    expect(row).toMatchObject({
+      refund_history: [{ amount: 200, refund_mode: "Cash" }],
+    });
     const w = await snap();
-    // Its receipts are removed (so a later payment cannot pile onto stale
-    // rows), which already takes the cash out of the drawer: no second
-    // deduction as a refund outflow.
-    expect(w.drawer.cashRefunds).toBe(0);
+    // Received and refunded the same day: both show and net to zero.
+    expect(w.drawer.cashRefunds).toBe(200);
     expect(w.drawer.expected).toBe(0);
     expect(w.outstanding).toBe(500);
     assertConsistent(w);

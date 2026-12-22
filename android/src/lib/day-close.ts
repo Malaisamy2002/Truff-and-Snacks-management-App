@@ -9,6 +9,7 @@ import {
 } from "./localdb";
 import { readCache, writeCache } from "./data";
 import { rupees } from "./money";
+import { dayKey } from "./analytics";
 
 /**
  * End-of-day cash-drawer reconciliation (Dashboard's "Close day" flow).
@@ -106,6 +107,22 @@ export const dayCloseVariance = (
   expectedInDrawer: number,
   countedCash: number,
 ) => rupees(countedCash) - rupees(expectedInDrawer);
+
+/** Earlier closed days (last 30) whose figure no longer matches what was
+ * saved. Limited so that days whose records are not loaded are not flagged. */
+export function changedCloses(
+  closes: readonly DayClose[],
+  expectedFor: (day: string) => number,
+  today: string,
+) {
+  const from = dayKey(
+    new Date(Date.parse(today) - 30 * 86_400_000).toISOString(),
+  );
+  return closes
+    .filter((close) => close.day < today && close.day >= from)
+    .map((close) => ({ close, now: rupees(expectedFor(close.day)) }))
+    .filter(({ close, now }) => now !== close.expectedInDrawer);
+}
 
 export type CloseDayInput = {
   day: string;

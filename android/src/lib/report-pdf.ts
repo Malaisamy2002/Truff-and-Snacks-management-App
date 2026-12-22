@@ -47,7 +47,50 @@ export type ReportTable = {
   rows: ReportTableRow[];
 };
 
+type Named = { name: string; value: number };
+
+export type ReportSummary = {
+  note?: string;
+  kpis: { label: string; value: number }[];
+  trend: { month: string; Revenue: number; Expenses: number; Profit: number }[];
+  split: { title: string; rows: Named[] };
+};
+
+/** Summary page data for the monthly statement: expense categories when the
+ * month has any, otherwise payment modes. */
+export function statementSummary(
+  cur: {
+    revenue: number;
+    expenses: number;
+    profit: number;
+    collected: number;
+  },
+  trend: ReportSummary["trend"],
+  categories: Named[],
+  modes: Named[],
+): ReportSummary {
+  const spent = categories.some((c) => c.value > 0);
+  const sorted = (spent ? categories : modes)
+    .filter((r) => r.value > 0)
+    .sort((a, b) => b.value - a.value);
+  const rows = sorted.slice(0, 6);
+  const rest = sorted.slice(6).reduce((s, r) => s + r.value, 0);
+  if (rest > 0) rows.push({ name: "Other", value: rest });
+  return {
+    kpis: [
+      { label: "Revenue (incl. tax)", value: cur.revenue },
+      { label: "Expenses", value: cur.expenses },
+      { label: "Profit", value: cur.profit },
+      { label: "Collected", value: cur.collected },
+    ],
+    trend,
+    split: { title: spent ? "Expenses by category" : "Payment modes", rows },
+  };
+}
+
 export type ReportPdfDoc = {
+  /** Totals and charts, drawn on page 1; the tables then start on page 2. */
+  summary?: ReportSummary;
   title: string;
   subtitle: string;
   tables: ReportTable[];
@@ -57,6 +100,103 @@ export type ReportPdfDoc = {
 const PAGE_W = 210;
 const PAGE_H = 297;
 const MARGIN = 16;
+
+const SERIES = [
+  ["Revenue", [59, 95, 204]],
+  ["Expenses", [30, 158, 112]],
+  ["Profit", [242, 163, 58]],
+] as const;
+
+/** Draws the totals and charts from `top` downwards. */
+function drawSummary(
+  pdf: jsPDF,
+  data: ReportSummary,
+  symbol: string,
+  top: number,
+) {
+  const contentW = PAGE_W - MARGIN * 2;
+  const text = (
+    value: string,
+    x: number,
+    y: number,
+    size: number,
+    shade: number,
+    bold = false,
+    align: "left" | "right" | "center" = "left",
+  ) => {
+    pdf.setFont("helvetica", bold ? "bold" : "normal");
+    pdf.setFontSize(size);
+    pdf.setTextColor(shade);
+    pdf.text(value, x, y, { align });
+  };
+  let y = top;
+
+  // Totals, two boxes to a row.
+  const boxW = (contentW - 4) / 2;
+  data.kpis.forEach((k, i) => {
+    const x = MARGIN + (i % 2) * (boxW + 4);
+    const by = y + Math.floor(i / 2) * 22;
+    pdf.setFillColor(228, 234, 250);
+    pdf.rect(x, by, boxW, 19, "F");
+    text(k.label.toUpperCase(), x + boxW / 2, by + 6, 8, 100, true, "center");
+    text(pmoney(k.value, symbol), x + boxW / 2, by + 14, 15, 30, true, "center");
+  });
+  y += Math.ceil(data.kpis.length / 2) * 22 + 8;
+  if (data.note) {
+    text(data.note, MARGIN, y - 3, 10.5, 30, true);
+    y += 6;
+  }
+
+  // Grouped bars per month; a loss hangs below the zero line.
+  const values = data.trend.flatMap((r) => SERIES.map(([key]) => r[key]));
+  if (values.some((v) => v !== 0)) {
+    text("Revenue, expenses and profit", MARGIN, y, 10.5, 30, true);
+    y += 6;
+    const max = Math.max(0, ...values);
+    const min = Math.min(0, ...values);
+    const height = 58;
+    const scale = height / (max - min);
+    const zero = y + max * scale;
+    const slot = contentW / data.trend.length;
+    const barW = Math.min(8, (slot - 4) / SERIES.length);
+    data.trend.forEach((r, i) => {
+      const left = MARGIN + i * slot + (slot - barW * SERIES.length) / 2;
+      SERIES.forEach(([key, rgb], j) => {
+        const h = Math.abs(r[key]) * scale;
+        if (h <= 0) return;
+        pdf.setFillColor(rgb[0], rgb[1], rgb[2]);
+        pdf.rect(left + j * barW, r[key] > 0 ? zero - h : zero, barW, h, "F");
+      });
+      text(r.month, MARGIN + i * slot + slot / 2, y + height + 5, 8, 100, false, "center");
+    });
+    pdf.setDrawColor(180);
+    pdf.line(MARGIN, zero, PAGE_W - MARGIN, zero);
+    y += height + 11;
+    SERIES.forEach(([key, rgb], j) => {
+      const x = MARGIN + j * 32;
+      pdf.setFillColor(rgb[0], rgb[1], rgb[2]);
+      pdf.rect(x, y - 2.5, 3, 3, "F");
+      text(key, x + 5, y, 8, 80);
+    });
+    y += 12;
+  }
+
+  // Breakdown as horizontal bars with the amount beside each.
+  const max = Math.max(0, ...data.split.rows.map((r) => r.value));
+  if (max > 0) {
+    text(data.split.title, MARGIN, y, 10.5, 30, true);
+    y += 7;
+    for (const r of data.split.rows) {
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(9);
+      text(fitToWidth(pdf, r.name, 46), MARGIN, y, 9, 50);
+      pdf.setFillColor(59, 95, 204);
+      pdf.rect(MARGIN + 50, y - 3.2, Math.max(0.5, (r.value / max) * 90), 4.2, "F");
+      text(pmoney(r.value, symbol), PAGE_W - MARGIN, y, 9, 50, false, "right");
+      y += 8;
+    }
+  }
+}
 
 /** Builds a plain A4 branded monthly-statement PDF: shop header, then a
  * stack of simple tables, paginating automatically when a section runs off
@@ -115,6 +255,12 @@ export function buildReportPdf(
   pdf.setTextColor(110);
   pdf.text(doc.subtitle, MARGIN, y);
   y += 9;
+
+  if (doc.summary) {
+    drawSummary(pdf, doc.summary, s.currencySymbol, y);
+    pdf.addPage();
+    y = MARGIN;
+  }
 
   for (const table of doc.tables) {
     ensureSpace(14);

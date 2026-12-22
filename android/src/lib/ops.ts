@@ -998,9 +998,15 @@ export function useRefundBookingAdvance() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (input: { id: string; refund_mode?: "Cash" | "UPI" }) => {
-      await db.turf_bookings.update(input.id, {
-        refunded_at: new Date().toISOString(),
-        refund_mode: input.refund_mode ?? "Cash",
+      await db.transaction("rw", db.turf_bookings, async () => {
+        const b = await db.turf_bookings.get(input.id);
+        if (!b || !isCancelled(b) || b.is_refundable !== true)
+          throw new Error("This booking has no refund due.");
+        if (b.refunded_at) throw new Error("This advance is already refunded.");
+        await db.turf_bookings.update(input.id, {
+          refunded_at: new Date().toISOString(),
+          refund_mode: input.refund_mode ?? "Cash",
+        });
       });
     },
     onSuccess: () => {

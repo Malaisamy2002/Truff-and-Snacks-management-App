@@ -274,7 +274,7 @@ export function styleBodyRow(
     const numeric = typeof cell.value === "number";
     const isDate = cell.value instanceof Date;
     cell.alignment = {
-      vertical: "top",
+      vertical: "middle",
       horizontal: numeric ? "right" : "left",
       wrapText: !numeric && !isDate,
       indent: 1,
@@ -329,9 +329,17 @@ export function setPrintSetup(
   };
 }
 
+/** Lines a text needs once wrapped inside a column of this width. */
+export function wrappedLines(text: string, width: number): number {
+  const room = Math.max(1, Math.floor(width) - 3); // indent + padding
+  return text
+    .split("\n")
+    .reduce((n, part) => n + Math.max(1, Math.ceil(part.length / room)), 0);
+}
+
 /** Column width from header + content, clamped to a readable range. */
 export function fitWidth(header: string, values: unknown[]): number {
-  let max = header.length + 2;
+  let max = header.length + 4; // bold text + filter button
   for (const v of values) {
     const len =
       typeof v === "number"
@@ -339,5 +347,5 @@ export function fitWidth(header: string, values: unknown[]): number {
         : String(v ?? "").length + 2;
     if (len > max) max = len;
   }
-  return Math.min(40, Math.max(10, max));
+  return Math.min(45, Math.max(12, max));
 }

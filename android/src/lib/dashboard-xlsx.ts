@@ -53,6 +53,8 @@ export type DashboardData = {
   /** All optional: each one present (and non-empty) adds a chart. */
   paymentSplit?: { name: string; value: number }[];
   expenseCategories?: { name: string; value: number }[];
+  /** Per-court figures; empty on a one-court venue. */
+  courts?: import("./courts").CourtPerformanceRow[];
   weekdayBookings?: { label: string; bookings: number }[];
   topItems?: { name: string; revenue: number }[];
   /** Biggest outstanding customer, shown in the insights strip. */

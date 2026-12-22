@@ -106,12 +106,12 @@ const [
 /* C — named courts, coverage and production pricing */
 const slotDurations = (await db.app_settings.get("slot_durations"))?.value as
   { total_courts?: number } | undefined;
-check("venue seeded with 3 courts", slotDurations?.total_courts === 3);
+check("venue seeded with 10 courts", slotDurations?.total_courts === 10);
 for (const b of bookings) {
   check(`court id count ${b.id}`, (b.court_ids?.length ?? 0) === b.courts);
   check(
     `court ids valid ${b.id}`,
-    (b.court_ids ?? []).every((id) => /^c[123]$/.test(id)),
+    (b.court_ids ?? []).every((id) => /^c([1-9]|10)$/.test(id)),
   );
   const rateRow = {
     id: `verify-${b.id}`,
@@ -141,13 +141,13 @@ for (const k of ["2x1", "3x1", "2x2", "3x2"])
     (coverage.get(k) ?? 0) >= 2,
     `got ${coverage.get(k) ?? 0}`,
   );
-const allVenueIds = new Set(["c1", "c2", "c3"]);
+const allVenueIds = new Set(Array.from({ length: 10 }, (_, i) => `c${i + 1}`));
 for (const date of [...new Set(bookings.map((b) => b.booking_date))]) {
-  const occupied = buildCourtOccupancy(bookings, date, 3);
+  const occupied = buildCourtOccupancy(bookings, date, 10);
   for (const [minute, ids] of occupied)
     check(
       `capacity ${date} minute ${minute}`,
-      ids.size <= 3 && [...ids].every((id) => allVenueIds.has(id)),
+      ids.size <= 10 && [...ids].every((id) => allVenueIds.has(id)),
     );
 }
 const courtHours = bookings
@@ -237,11 +237,24 @@ for (const e of expenses) {
     check(`receipt hash ${e.id}`, digest === h.sha256);
   }
 }
+// Expenses, and some bills and investments, carry one photo each.
+const photoPaths = [
+  ...expenses,
+  ...bills,
+  ...(await db.investments.toArray()).filter((x) => x.id.startsWith(LT_ID)),
+]
+  .map((x) => x.receipt_path)
+  .filter(Boolean);
+check("receipt count equals photo rows", receipts.length === photoPaths.length);
+check("hash count equals photo rows", hashes.length === photoPaths.length);
 check(
-  "receipt count equals expense count",
-  receipts.length === expenses.length,
+  "every photo path has a receipt",
+  photoPaths.every((p) => receipts.some((r) => r.path === p)),
 );
-check("hash count equals expense count", hashes.length === expenses.length);
+check(
+  "some cancelled bookings are refunded",
+  bookings.some((b) => !!b.refunded_at),
+);
 
 /* K/DC */
 for (const h of stockHist)

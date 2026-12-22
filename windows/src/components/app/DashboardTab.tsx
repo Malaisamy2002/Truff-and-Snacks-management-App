@@ -81,6 +81,7 @@ import {
   downloadReportPdf,
   reportPdfMoney,
   shareReportPdf,
+  statementSummary,
   type ReportPdfDoc,
 } from "@/lib/report-pdf";
 import { readPrintSettings } from "@/lib/print";
@@ -101,7 +102,7 @@ import {
   drawerCashOn,
 } from "@/lib/analytics";
 import { compareBy, useSortState, type SortOption } from "@/lib/sort";
-import { useDayCloses } from "@/lib/day-close";
+import { changedCloses, useDayCloses } from "@/lib/day-close";
 import { DayCloseDialog } from "./DayCloseDialog";
 import { DeltaStat } from "./DeltaStat";
 import { HeroStat, MiniStat } from "./HeroStat";
@@ -292,6 +293,12 @@ export function DashboardTab() {
     [dayCloses, today],
   );
 
+  const pastChanged = useMemo(
+    () =>
+      changedCloses(dayCloses, (day) => drawerCashOn(src, day).expected, today),
+    [dayCloses, src, today],
+  );
+
   // Snacks running low right now — same rule as the Sell tab's stock card
   // (SnackStockCard.tsx): active items at or below their own threshold.
   const lowStockCount = useMemo(
@@ -421,6 +428,7 @@ export function DashboardTab() {
       title: `Monthly statement — ${monthLabel(key)}`,
       subtitle: `${s.shopName || "Business"} · generated for ${monthLabel(key)}`,
       fileName: `statement-${key}`,
+      summary: statementSummary(stats, monthPnl, monthCategories, monthSplit),
       tables: [
         {
           title: `${monthLabel(key)} vs ${monthLabel(prevKey)}`,
@@ -1062,7 +1070,8 @@ export function DashboardTab() {
                             {money(cashReconciliation.cashCollectedToday)} cash
                             collected −{" "}
                             {money(cashReconciliation.cashExpensesToday)} cash
-                            expenses today. Count the till against this at
+                            expenses − {money(cashReconciliation.cashRefundsToday)}{" "}
+                            cash refunds today. Count the till against this at
                             closing.
                           </p>
                         </div>
@@ -1072,6 +1081,16 @@ export function DashboardTab() {
                           existing={todayClose}
                         />
                       </div>
+                      {todayClose &&
+                        todayClose.expectedInDrawer !==
+                          rupees(cashReconciliation.expectedInDrawer) && (
+                          <p className="mt-3 text-xs text-destructive">
+                            Changed after closing: saved{" "}
+                            {money(todayClose.expectedInDrawer)}, now{" "}
+                            {money(cashReconciliation.expectedInDrawer)}. Use Edit
+                            closing to update.
+                          </p>
+                        )}
                       {todayClose && (
                         <div
                           className={cn(
@@ -1095,6 +1114,22 @@ export function DashboardTab() {
                         </div>
                       )}
                     </div>
+                    {pastChanged.map(({ close, now }) => (
+                      <div
+                        key={close.id}
+                        className="mt-2 flex items-center justify-between gap-2 text-xs text-destructive"
+                      >
+                        <span>
+                          {close.day} changed after closing: saved{" "}
+                          {money(close.expectedInDrawer)}, now {money(now)}.
+                        </span>
+                        <DayCloseDialog
+                          day={close.day}
+                          expectedInDrawer={now}
+                          existing={close}
+                        />
+                      </div>
+                    ))}
                   </CardContent>
                 </Card>
               </LayoutPart>

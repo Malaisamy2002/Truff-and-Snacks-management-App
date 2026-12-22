@@ -131,6 +131,7 @@ export type CashStepKey =
   | "cashExpenses"
   | "cashAfterExpenses"
   | "collectedCash"
+  | "cashRefunds"
   | "finalTotal";
 
 /** One line of the cash flow, exactly as every surface shows it. */
@@ -176,7 +177,9 @@ export type CashFlow = {
   cashAfterExpenses: number;
   /** Sum of the CASH column. */
   collectedCash: number;
-  /** cashAfterExpenses + collectedCash. */
+  /** Cash paid back to customers on this day. */
+  cashRefunds: number;
+  /** cashAfterExpenses + collectedCash - cashRefunds. */
   finalTotal: number;
   carriedForward: CarriedForward;
   /** The steps in this exact order (carriedForward only when it has data). */
@@ -313,6 +316,7 @@ type DayParts = {
   onlineExpenses: number;
   /** Sum of the CASH column. */
   collectedCash: number;
+  cashRefunds: number;
   expenseList: DailyTableExpense[];
   expenseTotal: number;
 };
@@ -331,6 +335,8 @@ type DayCtx = {
   expenses: Map<string, ExpenseV2[]>;
   payments: Map<string, PaymentRow[]>;
   parts: Map<string, DayParts>;
+  /** Cash refunds by the day they were paid. */
+  refunds: Map<string, number>;
 };
 
 function pushTo<T>(m: Map<string, T[]>, k: string, v: T) {
@@ -349,6 +355,7 @@ function makeCtx(src: DailyTableDay): DayCtx {
     expenses: new Map(),
     payments: new Map(),
     parts: new Map(),
+    refunds: new Map(),
   };
   for (const b of src.bookings) pushTo(ctx.bookings, dayKey(b.booking_date), b);
   for (const s of src.sales) pushTo(ctx.sales, dayKey(s.sale_date), s);
@@ -356,7 +363,76 @@ function makeCtx(src: DailyTableDay): DayCtx {
   for (const e of src.expenses) pushTo(ctx.expenses, dayKey(e.spent_at), e);
   for (const r of src.payments)
     pushTo(ctx.payments, `${r.parent_type}:${r.parent_id}`, r);
+  addRefunds(ctx);
   return ctx;
+}
+
+/* Money in a CASH column stays there even if it is refunded later; the refund
+ * comes off on the day it is paid. Only what CASH counted is ever taken off
+ * (advances are never part of the cash flow). */
+
+function bookingCounter(b: TurfBooking, ctx: DayCtx) {
+  const own = paymentsOf(ctx, "turf_booking", b.id);
+  let advance = 0;
+  const counter: Split = { cash: 0, online: 0 };
+  for (const l of bookingPaymentBreakdown(b, own, ctx.tabEntries).lines) {
+    if (l.stage === "Advance") advance += l.amount;
+    else addSplit(counter, l.mode, l.amount);
+  }
+  return { advance, counter };
+}
+
+function saleSplit(s: SnackSale, ctx: DayCtx): Split {
+  const split: Split = { cash: 0, online: 0 };
+  const mine = paymentsOf(ctx, "snack_sale", s.id);
+  if (mine.length > 0) {
+    for (const r of mine) addSplit(split, r.mode, Number(r.amount));
+  } else if ((s.payment_mode ?? "") !== TAB_PAYMENT_MODE) {
+    addSplit(split, s.payment_mode, snackSaleGrossTotal(s));
+  }
+  return split;
+}
+
+function billCounter(bill: Bill): Split {
+  const counter: Split = { cash: 0, online: 0 };
+  addModes(counter, bill.merged_breakdown?.turf_balance_modes);
+  for (const sn of bill.merged_breakdown?.snacks ?? [])
+    addModes(counter, sn.modes);
+  return counter;
+}
+
+const refundedSale = (s: SnackSale) =>
+  isCancelled(s) && s.is_refundable === true && !s.merged_into_bill_id;
+
+function addRefunds(ctx: DayCtx) {
+  const add = (
+    at: string | null | undefined,
+    mode: string | null | undefined,
+    amount: number,
+  ) => {
+    const value = whole(amount);
+    if (!at || (mode ?? "Cash") !== "Cash" || !value) return;
+    const day = dayKey(at);
+    ctx.refunds.set(day, (ctx.refunds.get(day) ?? 0) + value);
+  };
+  for (const b of ctx.src.bookings)
+    if (isCancelled(b) && b.is_refundable === true && !b.merged_into_bill_id)
+      add(b.refunded_at, b.refund_mode, bookingCounter(b, ctx).counter.cash);
+  for (const s of ctx.src.sales)
+    if (refundedSale(s))
+      add(s.refunded_at, s.refund_mode, saleSplit(s, ctx).cash);
+  for (const bill of ctx.src.bills) {
+    if (!bill.merged_breakdown) continue;
+    let left = billCounter(bill).cash;
+    for (const r of bill.refund_history ?? []) {
+      if (r.refund_mode !== "Cash") continue;
+      const value = Math.min(left, r.amount);
+      add(r.refunded_at, "Cash", value);
+      left -= value;
+    }
+    if (isCancelled(bill) && bill.is_refundable === true)
+      add(bill.refunded_at, bill.refund_mode, left);
+  }
 }
 
 const paymentsOf = (ctx: DayCtx, type: string, id: string) =>
@@ -382,6 +458,26 @@ function computeDayUncached(date: string, ctx: DayCtx): DayParts {
     if (!isFinancialBooking(b)) {
       // Cancelled / No-show: only a KEPT advance is income (never a refundable
       // one). It was received earlier, so it sits in ADVANCE and never in CASH.
+      if (isCancelled(b) && b.is_refundable === true) {
+        const cash = whole(bookingCounter(b, ctx).counter.cash);
+        if (cash > 0)
+          rows.push({
+            key: `booking:${b.id}`,
+            kind: "cancelled",
+            time: slotLabel(b),
+            courts: savedCourtText(b),
+            total: 0,
+            offer: 0,
+            advance: 0,
+            cash,
+            online: 0,
+            customer: clean(b.customer_name),
+            phone: clean(b.phone),
+            notes: "Cancelled - refund due or paid",
+            order: slotOrder(b),
+          });
+        continue;
+      }
       const kept = whole(bookingForfeitedRevenue(b, tabEntries));
       if (kept <= 0) continue;
       rows.push({
@@ -410,14 +506,7 @@ function computeDayUncached(date: string, ctx: DayCtx): DayParts {
       continue;
     }
 
-    const own = paymentsOf(ctx, "turf_booking", b.id);
-    const bd = bookingPaymentBreakdown(b, own, tabEntries);
-    let advance = 0;
-    const counter: Split = { cash: 0, online: 0 };
-    for (const l of bd.lines) {
-      if (l.stage === "Advance") advance += l.amount;
-      else addSplit(counter, l.mode, l.amount);
-    }
+    const { advance, counter } = bookingCounter(b, ctx);
 
     const subtotal = bookingTaxable({ ...b, discount: 0 });
     rows.push({
@@ -450,7 +539,9 @@ function computeDayUncached(date: string, ctx: DayCtx): DayParts {
   // --- merged invoices dated the day (their own advance / balance split) --
   for (const bill of ctx.bills.get(date) ?? []) {
     const bd = bill.merged_breakdown;
-    if (!bd || isCancelled(bill)) continue;
+    const refunded =
+      isCancelled(bill) && bill.is_refundable === true && !!bill.refunded_at;
+    if (!bd || (isCancelled(bill) && !refunded)) continue;
     const view = mergedBillBreakdown({
       breakdown: bd,
       paid: billPaidAmount(bill),
@@ -458,17 +549,17 @@ function computeDayUncached(date: string, ctx: DayCtx): DayParts {
       itemCount: (bill.items ?? []).length,
     });
     if (!view) continue;
-    const counter: Split = { cash: 0, online: 0 };
-    addModes(counter, bd.turf_balance_modes);
-    for (const sn of bd.snacks) addModes(counter, sn.modes);
+    const counter = billCounter(bill);
     const adv: Split = { cash: 0, online: 0 };
     addModes(adv, bd.turf_first_modes ?? bd.turf_modes);
     rows.push({
       key: `bill:${bill.id}`,
       kind: "merged",
       time: clean(bill.invoice_no) || "Bill",
-      total: whole(billGrossTotal(bill)),
-      offer: Math.min(whole(bill.discount), whole(bill.subtotal)),
+      total: refunded ? 0 : whole(billGrossTotal(bill)),
+      offer: refunded
+        ? 0
+        : Math.min(whole(bill.discount), whole(bill.subtotal)),
       // A bill merged before the per-mode split existed has no modes, but the
       // advance amount is still known.
       advance: whole(adv.cash + adv.online || view.advancePaid),
@@ -476,7 +567,7 @@ function computeDayUncached(date: string, ctx: DayCtx): DayParts {
       online: whole(counter.online),
       customer: clean(bill.customer_name),
       phone: clean(bill.customer_phone),
-      notes: "Merged bill",
+      notes: refunded ? "Merged bill - cancelled and refunded" : "Merged bill",
       order: 100_000,
     });
   }
@@ -490,19 +581,22 @@ function computeDayUncached(date: string, ctx: DayCtx): DayParts {
   const snack: Split = { cash: 0, online: 0 };
   let snackTotal = 0;
   let snackCount = 0;
+  let refundedCash = 0;
   for (const s of ctx.sales.get(date) ?? []) {
-    if (!isFinancialSale(s)) continue;
-    const gross = snackSaleGrossTotal(s);
-    snackTotal += gross;
-    snackCount += 1;
-    const mine = paymentsOf(ctx, "snack_sale", s.id);
-    if (mine.length > 0) {
-      for (const r of mine) addSplit(snack, r.mode, Number(r.amount));
-    } else if ((s.payment_mode ?? "") !== TAB_PAYMENT_MODE) {
-      addSplit(snack, s.payment_mode, gross);
+    if (refundedSale(s)) {
+      const cash = saleSplit(s, ctx).cash;
+      snack.cash += cash;
+      refundedCash += cash;
+      continue;
     }
+    if (!isFinancialSale(s)) continue;
+    snackTotal += snackSaleGrossTotal(s);
+    snackCount += 1;
+    const split = saleSplit(s, ctx);
+    snack.cash += split.cash;
+    snack.online += split.online;
   }
-  if (snackCount > 0) {
+  if (snackCount > 0 || refundedCash > 0) {
     rows.push({
       key: "snacks",
       kind: "snacks",
@@ -512,7 +606,12 @@ function computeDayUncached(date: string, ctx: DayCtx): DayParts {
       advance: 0,
       cash: whole(snack.cash),
       online: whole(snack.online),
-      notes: snackCount === 1 ? "1 sale" : `${snackCount} sales`,
+      notes: [
+        snackCount === 1 ? "1 sale" : `${snackCount} sales`,
+        refundedCash > 0 ? `Includes ${whole(refundedCash)} later refunded` : "",
+      ]
+        .filter(Boolean)
+        .join(" | "),
       order: 200_000,
     });
   }
@@ -576,6 +675,7 @@ function computeDayUncached(date: string, ctx: DayCtx): DayParts {
     cashExpenses,
     onlineExpenses,
     collectedCash: totals.cash,
+    cashRefunds: ctx.refunds.get(date) ?? 0,
     expenseList,
     expenseTotal: expenseList.reduce((n, e) => n + e.amount, 0),
   };
@@ -604,16 +704,20 @@ function dayHasData(date: string, ctx: DayCtx): boolean {
     ctx.bookings.has(date) ||
     ctx.sales.has(date) ||
     ctx.bills.has(date) ||
-    ctx.expenses.has(date);
+    ctx.expenses.has(date) ||
+    ctx.refunds.has(date);
   if (!touched) return false;
   const p = computeDay(date, ctx);
-  return p.rows.length > 0 || p.expenseList.length > 0;
+  return hasRecords(p);
 }
+
+const hasRecords = (p: DayParts) =>
+  p.rows.length > 0 || p.expenseList.length > 0 || p.cashRefunds > 0;
 
 /** True when a day's figure is fixed by saved data, so the walk can stop. */
 function isAnchored(date: string, ctx: DayCtx): boolean {
   const p = computeDay(date, ctx);
-  const records = p.rows.length > 0 || p.expenseList.length > 0;
+  const records = hasRecords(p);
   return (
     has(ctx.src.savedOldCash, date) ||
     (!records && has(ctx.src.savedCashAfterExpenses, date))
@@ -632,16 +736,20 @@ function isAnchored(date: string, ctx: DayCtx): boolean {
  */
 function finalOfDay(date: string, inherited: number, ctx: DayCtx): DayFinal {
   const p = computeDay(date, ctx);
-  const records = p.rows.length > 0 || p.expenseList.length > 0;
+  const records = hasRecords(p);
   const { savedOldCash, savedCashAfterExpenses } = ctx.src;
   if (!records && has(savedCashAfterExpenses, date)) {
     return {
-      final: signed(savedCashAfterExpenses![date]) + p.collectedCash,
+      final:
+        signed(savedCashAfterExpenses![date]) + p.collectedCash - p.cashRefunds,
       fromSaved: true,
     };
   }
   const old = has(savedOldCash, date) ? whole(savedOldCash![date]) : inherited;
-  return { final: old - p.cashExpenses + p.collectedCash, fromSaved: false };
+  return {
+    final: old - p.cashExpenses + p.collectedCash - p.cashRefunds,
+    fromSaved: false,
+  };
 }
 
 /**
@@ -735,6 +843,7 @@ export const CASH_LABELS = {
   cashExpenses: "THAT DAY CASH EXPENSES (Rs)",
   cashAfterExpenses: "CASH AFTER EXPENSES (Rs)",
   collectedCash: "COLLECTED CASH (Rs)",
+  cashRefunds: "CASH REFUNDS (Rs)",
   finalTotal: "FINAL TOTAL (Rs)",
   caption:
     "Old cash - cash expenses = cash after expenses; + collected cash = final total.",
@@ -780,6 +889,7 @@ export type CashFlowInput = {
   cashExpenses: number;
   onlineExpenses?: number;
   collectedCash: number;
+  cashRefunds?: number;
   /** The previous business day and its final total, if any. */
   carried?: { date: string; amount: number; fromSaved?: boolean } | null;
 };
@@ -815,7 +925,8 @@ export function makeCashFlow(input: CashFlowInput): CashFlow {
   // (1) old cash, (2) minus cash-only expenses, (3) record that value,
   // (4) add the collected cash last.
   const cashAfterExpenses = oldCash - cashExpenses;
-  const finalTotal = cashAfterExpenses + collectedCash;
+  const cashRefunds = input.cashRefunds ?? 0;
+  const finalTotal = cashAfterExpenses + collectedCash - cashRefunds;
 
   const used = old.isDefault && prev !== null;
   const difference = prev && !used ? oldCash - prev.amount : 0;
@@ -898,6 +1009,18 @@ export function makeCashFlow(input: CashFlowInput): CashFlow {
       sign: "+",
       text: `+ Collected cash: Rs ${formatCell(collectedCash)}`,
     },
+    ...(cashRefunds > 0
+      ? [
+          {
+            key: "cashRefunds" as const,
+            kind: "less" as const,
+            label: CASH_LABELS.cashRefunds,
+            amount: -cashRefunds,
+            sign: "-" as const,
+            text: `- Cash refunds: Rs ${formatCell(cashRefunds)}`,
+          },
+        ]
+      : []),
     {
       key: "finalTotal",
       kind: "close",
@@ -915,6 +1038,7 @@ export function makeCashFlow(input: CashFlowInput): CashFlow {
     onlineExpenses: parts.onlineExpenses,
     cashAfterExpenses,
     collectedCash,
+    cashRefunds,
     finalTotal,
     carriedForward,
     steps,
@@ -930,11 +1054,12 @@ export function cashFlowIntegrityOk(
     | "collectedCash"
     | "cashAfterExpenses"
     | "finalTotal"
-  >,
+  > & { cashRefunds?: number },
 ): boolean {
   return (
     c.cashAfterExpenses === c.oldCash - c.cashExpenses &&
-    c.finalTotal === c.oldCash - c.cashExpenses + c.collectedCash
+    c.finalTotal ===
+      c.oldCash - c.cashExpenses + c.collectedCash - (c.cashRefunds ?? 0)
   );
 }
 
@@ -974,6 +1099,7 @@ export function buildDailyTable(day: DailyTableDay): DailyTable {
     cashExpenses: parts.cashExpenses,
     onlineExpenses: parts.onlineExpenses,
     collectedCash: parts.collectedCash,
+    cashRefunds: parts.cashRefunds,
     carried: prev,
   });
   warnIfCashFlowBroken(cash);

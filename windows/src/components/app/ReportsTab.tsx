@@ -46,11 +46,12 @@ import {
 } from "@/lib/biz";
 import { exportToExcel, exportWorkbook } from "@/lib/xlsx";
 import { INVOICE_SECTIONS } from "@/lib/desktop";
-import { buildDashboardSheet } from "@/lib/dashboard-xlsx";
+import { dashboardSheets } from "@/lib/summary-xlsx";
 import {
   downloadReportPdf,
   reportPdfMoney,
   shareReportPdf,
+  statementSummary,
   type ReportPdfDoc,
 } from "@/lib/report-pdf";
 import { readPrintSettings } from "@/lib/print";
@@ -750,46 +751,43 @@ export function ReportsTab() {
     const byBooking = groupBookingPayments(payments);
     exportWorkbook(
       [
-        {
-          name: "Dashboard",
-          build: (ws) =>
-            buildDashboardSheet(ws, {
-              shopName: printSettings.shopName || "Business",
-              periodLabel: monthLabel(month),
-              currencySymbol: printSettings.currencySymbol,
-              kpis: dashboardKpis,
-              collectionRatePct: insights.collectionRate,
-              topExpense: insights.topExpense,
-              avgBookingValue: insights.avgBookingValue,
-              pnl: pnl.map((r) => ({
-                month: r.month,
-                Revenue: r.Revenue,
-                Expenses: r.Expenses,
-                Profit: r.Profit,
-                Turf: r.Turf,
-                Snacks: r.Snacks,
-                Bills: r.Bills,
-                Collected: r.Collected,
-                Dues: r.Dues,
-              })),
-              paymentSplit: split.map((s) => ({
-                name: s.name,
-                value: s.value,
-              })),
-              expenseCategories: categories.map((c) => ({
-                name: c.name,
-                value: c.value,
-              })),
-              weekdayBookings: occupancy.byWeekday.map((r) => ({
-                label: r.label,
-                bookings: r.bookings,
-              })),
-              topItems: itemRows.map((r) => ({
-                name: r.name,
-                revenue: r.revenue,
-              })),
-            }),
-        },
+        ...dashboardSheets({
+          courts: courtRows,
+          shopName: printSettings.shopName || "Business",
+          periodLabel: monthLabel(month),
+          currencySymbol: printSettings.currencySymbol,
+          kpis: dashboardKpis,
+          collectionRatePct: insights.collectionRate,
+          topExpense: insights.topExpense,
+          avgBookingValue: insights.avgBookingValue,
+          pnl: pnl.map((r) => ({
+            month: r.month,
+            Revenue: r.Revenue,
+            Expenses: r.Expenses,
+            Profit: r.Profit,
+            Turf: r.Turf,
+            Snacks: r.Snacks,
+            Bills: r.Bills,
+            Collected: r.Collected,
+            Dues: r.Dues,
+          })),
+          paymentSplit: split.map((s) => ({
+            name: s.name,
+            value: s.value,
+          })),
+          expenseCategories: categories.map((c) => ({
+            name: c.name,
+            value: c.value,
+          })),
+          weekdayBookings: occupancy.byWeekday.map((r) => ({
+            label: r.label,
+            bookings: r.bookings,
+          })),
+          topItems: itemRows.map((r) => ({
+            name: r.name,
+            revenue: r.revenue,
+          })),
+        }),
         {
           name: "Summary",
           // Rows are different metrics (profit, tax, dues…) — a column total
@@ -850,6 +848,25 @@ export function ReportsTab() {
         },
         {
           name: "Turf usage",
+          rows: [
+            {
+              Bookings: occupancy.bookingCount,
+              "Booked hours": occupancy.bookedHours,
+              Revenue: occupancy.revenue,
+              "Avg. slot value": occupancy.avgSlotValue,
+              "Avg. slot hours": occupancy.avgSlotHours,
+              "Cancelled slots": occupancy.cancelled.count,
+              "Cancelled amount": occupancy.cancelled.amount,
+              "Unpaid slots": occupancy.unpaid.count,
+              "Unpaid amount": occupancy.unpaid.amount,
+              "Busiest weekday": occupancy.busiestWeekday?.label ?? "",
+              "Busiest hour": occupancy.busiestHour?.label ?? "",
+            },
+          ],
+        },
+        {
+          name: "Turf usage list",
+          transpose: true,
           rows: [
             {
               Bookings: occupancy.bookingCount,
@@ -1147,80 +1164,77 @@ export function ReportsTab() {
     const byBooking = groupBookingPayments(payments);
     await exportWorkbook(
       [
-        {
-          name: "Dashboard",
-          build: (ws) =>
-            buildDashboardSheet(ws, {
-              shopName: printSettings.shopName || "Business",
-              periodLabel: allTimeLabel,
-              currencySymbol: printSettings.currencySymbol,
-              kpis: [
-                allKpi(
-                  "Net revenue",
-                  total((r) => r.NetRevenue),
-                ),
-                allKpi(
-                  "Tax",
-                  total((r) => r.Tax),
-                ),
-                allKpi("Revenue (incl. tax)", allRevenue),
-                allKpi(
-                  "Profit",
-                  total((r) => r.Profit),
-                ),
-                allKpi("Collected", allCollected),
-                allKpi(
-                  "Expenses",
-                  total((r) => r.Expenses),
-                  true,
-                ),
-                allKpi(
-                  "Dues",
-                  total((r) => r.Dues),
-                  true,
-                ),
-                {
-                  ...allKpi("Collection rate", allCollectionRate),
-                  isCurrency: false,
-                },
-              ],
-              collectionRatePct: allCollectionRate,
-              topExpense: categoriesFull[0] ?? null,
-              avgBookingValue:
-                financialBookingCount > 0
-                  ? total((r) => r.Turf) / financialBookingCount
-                  : 0,
-              topDebtor,
-              pnlHeading: `PROFIT & LOSS — ALL ${keys.length} MONTHS`,
-              pnl: pnlFull.map((r) => ({
-                month: r.month,
-                Revenue: r.Revenue,
-                Expenses: r.Expenses,
-                Profit: r.Profit,
-                Turf: r.Turf,
-                Snacks: r.Snacks,
-                Bills: r.Bills,
-                Collected: r.Collected,
-                Dues: r.Dues,
-              })),
-              paymentSplit: splitFull.map((s) => ({
-                name: s.name,
-                value: s.value,
-              })),
-              expenseCategories: categoriesFull.map((c) => ({
-                name: c.name,
-                value: c.value,
-              })),
-              weekdayBookings: occupancyFull.byWeekday.map((r) => ({
-                label: r.label,
-                bookings: r.bookings,
-              })),
-              topItems: itemPerfFull.rows.map((r) => ({
-                name: r.name,
-                revenue: r.revenue,
-              })),
-            }),
-        },
+        ...dashboardSheets({
+          courts: courtRowsFor(() => true),
+          shopName: printSettings.shopName || "Business",
+          periodLabel: allTimeLabel,
+          currencySymbol: printSettings.currencySymbol,
+          kpis: [
+            allKpi(
+              "Net revenue",
+              total((r) => r.NetRevenue),
+            ),
+            allKpi(
+              "Tax",
+              total((r) => r.Tax),
+            ),
+            allKpi("Revenue (incl. tax)", allRevenue),
+            allKpi(
+              "Profit",
+              total((r) => r.Profit),
+            ),
+            allKpi("Collected", allCollected),
+            allKpi(
+              "Expenses",
+              total((r) => r.Expenses),
+              true,
+            ),
+            allKpi(
+              "Dues",
+              total((r) => r.Dues),
+              true,
+            ),
+            {
+              ...allKpi("Collection rate", allCollectionRate),
+              isCurrency: false,
+            },
+          ],
+          collectionRatePct: allCollectionRate,
+          topExpense: categoriesFull[0] ?? null,
+          avgBookingValue:
+            financialBookingCount > 0
+              ? total((r) => r.Turf) / financialBookingCount
+              : 0,
+          topDebtor,
+          pnlHeading: `PROFIT & LOSS — ALL ${keys.length} MONTHS`,
+          pnl: pnlFull.map((r) => ({
+            month: r.month,
+            Revenue: r.Revenue,
+            Expenses: r.Expenses,
+            Profit: r.Profit,
+            Turf: r.Turf,
+            Snacks: r.Snacks,
+            Bills: r.Bills,
+            Collected: r.Collected,
+            Dues: r.Dues,
+          })),
+          paymentSplit: splitFull.map((s) => ({
+            name: s.name,
+            value: s.value,
+          })),
+          expenseCategories: categoriesFull.map((c) => ({
+            name: c.name,
+            value: c.value,
+          })),
+          weekdayBookings: occupancyFull.byWeekday.map((r) => ({
+            label: r.label,
+            bookings: r.bookings,
+          })),
+          topItems: itemPerfFull.rows.map((r) => ({
+            name: r.name,
+            revenue: r.revenue,
+          })),
+        }),
         {
           name: "Profit and loss",
           rows: pnlFull.map((r) => ({
@@ -1271,6 +1285,25 @@ export function ReportsTab() {
         },
         {
           name: "Turf usage",
+          rows: [
+            {
+              Bookings: occupancyFull.bookingCount,
+              "Booked hours": occupancyFull.bookedHours,
+              Revenue: occupancyFull.revenue,
+              "Avg. slot value": occupancyFull.avgSlotValue,
+              "Avg. slot hours": occupancyFull.avgSlotHours,
+              "Cancelled slots": occupancyFull.cancelled.count,
+              "Cancelled amount": occupancyFull.cancelled.amount,
+              "Unpaid slots": occupancyFull.unpaid.count,
+              "Unpaid amount": occupancyFull.unpaid.amount,
+              "Busiest weekday": occupancyFull.busiestWeekday?.label ?? "",
+              "Busiest hour": occupancyFull.busiestHour?.label ?? "",
+            },
+          ],
+        },
+        {
+          name: "Turf usage list",
+          transpose: true,
           rows: [
             {
               Bookings: occupancyFull.bookingCount,
@@ -1500,6 +1533,14 @@ export function ReportsTab() {
       title: `Monthly statement — ${monthLabel(month)}`,
       subtitle: `${s.shopName || "Business"} · generated for ${monthLabel(month)}`,
       fileName: `statement-${month}`,
+      summary: {
+        ...statementSummary(cur, pnl, categories, split),
+        ...(courtRows.length
+          ? {
+              note: `Courts used: ${courtRows.filter((r) => r.bookings > 0).length} of ${courtRows.length}`,
+            }
+          : {}),
+      },
       tables: [
         {
           title: `${monthLabel(month)} vs ${monthLabel(prevMonthKey(month))}`,

@@ -18,6 +18,7 @@ import {
   type SheetSpec,
 } from "./xlsx-build";
 import { injectCharts } from "./xlsx-charts";
+import { withSummary } from "./summary-rows";
 import { readPrintSettings } from "./print";
 
 export type { SheetRow, SheetSpec, ExportMeta } from "./xlsx-build";
@@ -66,7 +67,8 @@ export async function exportWorkbook(
 ): Promise<boolean> {
   const { default: ExcelJSRuntime } = await import("exceljs");
   const wb = new ExcelJSRuntime.Workbook();
-  fillWorkbook(wb, sheets, meta ?? defaultMeta());
+  const info = meta ?? defaultMeta();
+  fillWorkbook(wb, withSummary(sheets, info), info);
   const name = `${filename}-${dayKey(new Date())}.xlsx`;
   let buffer: ArrayBuffer | Uint8Array;
   try {

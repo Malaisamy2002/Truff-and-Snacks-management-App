@@ -1,6 +1,7 @@
 import Dexie, { type Table } from "dexie";
 import { moveEarlyMorningToPreviousDay } from "@/lib/business-day";
 import type { MergedBreakdown } from "./merge-breakdown";
+import type { BillRefund } from "./biz";
 
 /**
  * Local-first database. Everything the app stores lives here in IndexedDB —
@@ -18,6 +19,8 @@ export type CustomerRow = {
 };
 
 export type BillRow = {
+  /** See BillRefund in biz.ts. */
+  refund_history?: BillRefund[];
   id: string;
   invoice_no: string;
   customer_name: string;

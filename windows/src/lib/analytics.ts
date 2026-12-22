@@ -440,6 +440,17 @@ function collectionEntriesFor(src: Sources, appSettings: AppSettings) {
     ],
   };
   const result = effectivePaymentEntries(input, src.payments ?? []);
+  // Receipts that were later refunded still arrived on their own day.
+  for (const b of src.bills)
+    for (const r of b.refund_history ?? [])
+      for (const p of r.receipts)
+        result.push({
+          parent_type: "bill",
+          parent_id: b.id,
+          amount: p.amount,
+          mode: p.mode,
+          received_at: p.received_at,
+        });
   bySettings.set(appSettings, result);
   return result;
 }
@@ -798,6 +809,10 @@ export function cashRefundOutflowOn(
       // already left the drawer's day; only a cancelled bill's receipts stay.
       .filter((b) => isCancelled(b) && onDay(b.refunded_at))
       .reduce((n, b) => n + billRefundCashOut(b), 0) +
+    bills
+      .flatMap((b) => b.refund_history ?? [])
+      .filter((r) => onDay(r.refunded_at) && r.refund_mode === "Cash")
+      .reduce((n, r) => n + r.amount, 0) +
     sales
       .filter((s) => onDay(s.refunded_at))
       .reduce((n, s) => n + saleRefundCashOut(s, appSettings), 0)
