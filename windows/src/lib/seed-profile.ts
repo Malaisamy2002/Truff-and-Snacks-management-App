@@ -56,7 +56,10 @@ export const SURNAMES = [
 ];
 
 /** One name per seeded court, in order. */
-export const COURT_NAMES = Array.from({ length: 10 }, (_, i) => `Court ${i + 1}`);
+export const COURT_NAMES = Array.from(
+  { length: 10 },
+  (_, i) => `Court ${i + 1}`,
+);
 
 export const TEAM_NAMES = [
   "Strikers",
