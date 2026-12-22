@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode, useEffect } from "react";
 import { toast } from "sonner";
-import { Minus,
+import {
+  Minus,
   Plus,
   Save,
   SlidersHorizontal,

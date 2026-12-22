@@ -85,24 +85,41 @@ describe("lowering the court count", () => {
 });
 
 describe("small roll bill", () => {
-  it.each(["58mm", "50mm"] as const)("prints courts and whole rows on %s", (paper) => {
-    drawn.length = 0;
-    buildPremiumReceiptPdf(
-      {
-        kind: "Bill",
-        docNo: "B-1",
-        dateText: "10-03-2026",
-        customer: "Ravi",
-        phone: "",
-        email: "",
-        lines: [{ label: "Turf", sub: "Court 3, Court 7, Court 9", qty: 1, amount: 4900 }],
-        totals: [{ label: "Split payment", value: "Cash Rs 1,000 + UPI Rs 100" }],
-        fileName: "x",
-      },
-      { ...DEFAULT_PRINT_SETTINGS, templateStyle: "premium", paper, upiId: "" },
-    );
-    const all = drawn.join(" ").replace(/\s+/g, " ");
-    expect(all).toContain("Court 3, Court 7, Court 9");
-    expect(all).toContain("Cash Rs 1,000 + UPI Rs 100");
-  });
+  it.each(["58mm", "50mm"] as const)(
+    "prints courts and whole rows on %s",
+    (paper) => {
+      drawn.length = 0;
+      buildPremiumReceiptPdf(
+        {
+          kind: "Bill",
+          docNo: "B-1",
+          dateText: "10-03-2026",
+          customer: "Ravi",
+          phone: "",
+          email: "",
+          lines: [
+            {
+              label: "Turf",
+              sub: "Court 3, Court 7, Court 9",
+              qty: 1,
+              amount: 4900,
+            },
+          ],
+          totals: [
+            { label: "Split payment", value: "Cash Rs 1,000 + UPI Rs 100" },
+          ],
+          fileName: "x",
+        },
+        {
+          ...DEFAULT_PRINT_SETTINGS,
+          templateStyle: "premium",
+          paper,
+          upiId: "",
+        },
+      );
+      const all = drawn.join(" ").replace(/\s+/g, " ");
+      expect(all).toContain("Court 3, Court 7, Court 9");
+      expect(all).toContain("Cash Rs 1,000 + UPI Rs 100");
+    },
+  );
 });

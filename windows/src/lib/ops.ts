@@ -122,8 +122,7 @@ export function useSaveSlotDurations() {
   return useMutation({
     mutationFn: async (d: SlotDurations) => {
       const saved = (await db.app_settings.get("slot_durations"))?.value as
-        | Partial<SlotDurations>
-        | undefined;
+        Partial<SlotDurations> | undefined;
       const oldTotal = clampCourts(saved?.total_courts ?? 1);
       const newTotal = clampCourts(d.total_courts ?? 1);
       if (newTotal < oldTotal) {

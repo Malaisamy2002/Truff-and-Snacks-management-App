@@ -1600,7 +1600,13 @@ export function ReportsTab() {
           ? [
               {
                 title: "By court",
-                columns: ["Court", "Bookings", "Hours", "Turf revenue", "Share"],
+                columns: [
+                  "Court",
+                  "Bookings",
+                  "Hours",
+                  "Turf revenue",
+                  "Share",
+                ],
                 rows: courtRows.map((r) => ({
                   cells: [
                     r.name,
