@@ -182,7 +182,8 @@ export function estimatedRows(mix: LoadTestMix, months = 12) {
   const m = LOAD_TEST_MIXES[mix];
   const days = Math.max(1, Math.round(months * 30.4375));
   const bookings = Math.round(
-    days * LOAD_TEST_SLOTS.length *
+    days *
+      LOAD_TEST_SLOTS.length *
       (BUSY_COURTS + (LOAD_TEST_COURTS - BUSY_COURTS) * QUIET_COURT_PULL) *
       m.occupancy,
   );
@@ -2237,8 +2238,9 @@ export async function seedLoadTestData(
 
   // Bill photos on every tenth investment and every twenty-fifth bill.
   {
-    const bills = (await db.bills.where("id").startsWith(LT_ID).toArray())
-      .filter((_, i) => i % 25 === 0);
+    const bills = (
+      await db.bills.where("id").startsWith(LT_ID).toArray()
+    ).filter((_, i) => i % 25 === 0);
     const investments = investmentRows.filter((_, i) => i % 10 === 0);
     const attach = async (
       row: { receipt_path?: string | null },

@@ -139,7 +139,15 @@ function drawSummary(
     pdf.setFillColor(228, 234, 250);
     pdf.rect(x, by, boxW, 19, "F");
     text(k.label.toUpperCase(), x + boxW / 2, by + 6, 8, 100, true, "center");
-    text(pmoney(k.value, symbol), x + boxW / 2, by + 14, 15, 30, true, "center");
+    text(
+      pmoney(k.value, symbol),
+      x + boxW / 2,
+      by + 14,
+      15,
+      30,
+      true,
+      "center",
+    );
   });
   y += Math.ceil(data.kpis.length / 2) * 22 + 8;
   if (data.note) {
@@ -167,7 +175,15 @@ function drawSummary(
         pdf.setFillColor(rgb[0], rgb[1], rgb[2]);
         pdf.rect(left + j * barW, r[key] > 0 ? zero - h : zero, barW, h, "F");
       });
-      text(r.month, MARGIN + i * slot + slot / 2, y + height + 5, 8, 100, false, "center");
+      text(
+        r.month,
+        MARGIN + i * slot + slot / 2,
+        y + height + 5,
+        8,
+        100,
+        false,
+        "center",
+      );
     });
     pdf.setDrawColor(180);
     pdf.line(MARGIN, zero, PAGE_W - MARGIN, zero);
@@ -191,7 +207,13 @@ function drawSummary(
       pdf.setFontSize(9);
       text(fitToWidth(pdf, r.name, 46), MARGIN, y, 9, 50);
       pdf.setFillColor(59, 95, 204);
-      pdf.rect(MARGIN + 50, y - 3.2, Math.max(0.5, (r.value / max) * 90), 4.2, "F");
+      pdf.rect(
+        MARGIN + 50,
+        y - 3.2,
+        Math.max(0.5, (r.value / max) * 90),
+        4.2,
+        "F",
+      );
       text(pmoney(r.value, symbol), PAGE_W - MARGIN, y, 9, 50, false, "right");
       y += 8;
     }

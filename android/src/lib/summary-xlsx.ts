@@ -251,7 +251,12 @@ export function dashboardSheets(data: DashboardData) {
       build: (ws: Worksheet) => buildSummarySheet(ws, data),
     },
     ...(data.courts?.length
-      ? [{ name: "Courts", build: (ws: Worksheet) => buildCourtSheet(ws, data) }]
+      ? [
+          {
+            name: "Courts",
+            build: (ws: Worksheet) => buildCourtSheet(ws, data),
+          },
+        ]
       : []),
     {
       name: "Dashboard",

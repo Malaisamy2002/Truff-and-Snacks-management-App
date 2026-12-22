@@ -24,14 +24,37 @@ const drawer = async (d: Date) => drawerCashOn(await src(), dk(d)).expected;
 
 const seed = async (when: Date, mode = "Cash") => {
   const iso = when.toISOString();
-  await db.bills.put({ id: "b1", invoice_no: "I-1", bill_date: iso, status: "paid",
-    amount_paid: 500, total: 500, tax_amount: 0, payment_mode: mode, items: [],
-    discount: 0, created_at: iso, customer_name: "A" } as never);
-  await db.payments.put({ id: "p1", parent_type: "bill", parent_id: "b1", amount: 500,
-    mode, received_at: iso, created_at: iso } as never);
+  await db.bills.put({
+    id: "b1",
+    invoice_no: "I-1",
+    bill_date: iso,
+    status: "paid",
+    amount_paid: 500,
+    total: 500,
+    tax_amount: 0,
+    payment_mode: mode,
+    items: [],
+    discount: 0,
+    created_at: iso,
+    customer_name: "A",
+  } as never);
+  await db.payments.put({
+    id: "p1",
+    parent_type: "bill",
+    parent_id: "b1",
+    amount: 500,
+    mode,
+    received_at: iso,
+    created_at: iso,
+  } as never);
 };
 const refund = (mode: "Cash" | "UPI" = "Cash") =>
-  updateBillStatus({ id: "b1", status: "unpaid", amount_paid: 0, refund: { refund_mode: mode } });
+  updateBillStatus({
+    id: "b1",
+    status: "unpaid",
+    amount_paid: 0,
+    refund: { refund_mode: mode },
+  });
 
 beforeEach(async () => {
   await db.bills.clear();
@@ -64,8 +87,12 @@ describe("refunding a bill back to unpaid", () => {
   it("can be paid and refunded again, then cancelled, without losing history", async () => {
     await seed(YDAY);
     await refund();
-    await recordPayment({ parentType: "bill", parentId: "b1",
-      entries: [{ amount: 500, mode: "Cash" }], parentPatch: { status: "paid" } });
+    await recordPayment({
+      parentType: "bill",
+      parentId: "b1",
+      entries: [{ amount: 500, mode: "Cash" }],
+      parentPatch: { status: "paid" },
+    });
     await refund();
     await cancelInvoice("b1");
     expect(await drawer(YDAY)).toBe(500);
@@ -80,8 +107,12 @@ describe("earlier closed days", () => {
     ({ id: day, day, expectedInDrawer }) as DayClose;
   it("flags only recent past days that no longer match", () => {
     const out = changedCloses(
-      [close("2026-12-22", 500), close("2026-12-21", 300),
-       close("2026-12-23", 1), close("2026-01-01", 1)],
+      [
+        close("2026-12-22", 500),
+        close("2026-12-21", 300),
+        close("2026-12-23", 1),
+        close("2026-01-01", 1),
+      ],
       (d) => (d === "2026-12-22" ? 0 : 300),
       "2026-12-23",
     );

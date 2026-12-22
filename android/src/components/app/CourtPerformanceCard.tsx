@@ -52,7 +52,9 @@ export function CourtPerformanceCard({
                       style={{ width: `${(r[key] / max) * 100}%` }}
                     />
                   </div>
-                  <span className="w-20 shrink-0 text-right">{show(r[key])}</span>
+                  <span className="w-20 shrink-0 text-right">
+                    {show(r[key])}
+                  </span>
                 </div>
               ))}
             </div>

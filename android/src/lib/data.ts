@@ -225,8 +225,9 @@ export async function updateBillStatus({
           throw new Error(
             `Rs ${held} has been received on this bill. Refund it to mark the bill unpaid.`,
           );
-        const rows = (await db.payments.where("parent_id").equals(id).toArray())
-          .filter((r) => r.parent_type === "bill");
+        const rows = (
+          await db.payments.where("parent_id").equals(id).toArray()
+        ).filter((r) => r.parent_type === "bill");
         // Keep what is being paid back: the drawer still needs the receipts.
         const receipts = effectivePaymentEntries(
           {
@@ -240,7 +241,11 @@ export async function updateBillStatus({
             ],
           },
           rows,
-        ).map(({ amount, mode, received_at }) => ({ amount, mode, received_at }));
+        ).map(({ amount, mode, received_at }) => ({
+          amount,
+          mode,
+          received_at,
+        }));
         refundPatch = {
           refund_history: [
             ...(bill.refund_history ?? []),
