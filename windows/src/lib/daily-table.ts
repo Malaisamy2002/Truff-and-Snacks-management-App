@@ -608,7 +608,9 @@ function computeDayUncached(date: string, ctx: DayCtx): DayParts {
       online: whole(snack.online),
       notes: [
         snackCount === 1 ? "1 sale" : `${snackCount} sales`,
-        refundedCash > 0 ? `Includes ${whole(refundedCash)} later refunded` : "",
+        refundedCash > 0
+          ? `Includes ${whole(refundedCash)} later refunded`
+          : "",
       ]
         .filter(Boolean)
         .join(" | "),
