@@ -3,7 +3,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { readCache, writeCache } from "./data";
 import { bookingTaxable, freezeTax } from "./biz";
 import { rupees } from "./money";
-import { absInterval, courtNamesFor, resolveCourtIds } from "./courts";
+import {
+  absInterval,
+  bookingCourts,
+  bookingsBlockingCount,
+  courtLabelsFor,
+  keepCourtNames,
+  resolveCourtIds,
+} from "./courts";
 import { removePaymentsForParents, type PaymentEntry } from "./payments";
 import { purgeReceiptIfUnreferenced } from "./receipt-storage";
 import { buildTabEntry, type AddTabEntryInput } from "./tabs";
@@ -99,7 +106,7 @@ export function useSlotDurations() {
         allow_30: v.allow_30 !== false,
         allow_60: v.allow_60 !== false,
         total_courts: clampCourts(v.total_courts ?? 1),
-        court_names: courtNamesFor(
+        court_names: keepCourtNames(
           clampCourts(v.total_courts ?? 1),
           v.court_names,
         ),
@@ -114,6 +121,22 @@ export function useSaveSlotDurations() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (d: SlotDurations) => {
+      const saved = (await db.app_settings.get("slot_durations"))?.value as
+        | Partial<SlotDurations>
+        | undefined;
+      const oldTotal = clampCourts(saved?.total_courts ?? 1);
+      const newTotal = clampCourts(d.total_courts ?? 1);
+      if (newTotal < oldTotal) {
+        const { count, minTotal } = bookingsBlockingCount(
+          await db.turf_bookings.toArray(),
+          oldTotal,
+          newTotal,
+        );
+        if (count > 0)
+          throw new Error(
+            `${count} current or upcoming booking${count > 1 ? "s use" : " uses"} a court above ${newTotal}. Move or cancel ${count > 1 ? "them" : "it"} first, or keep at least ${minTotal} courts.`,
+          );
+      }
       await db.app_settings.put({
         key: "slot_durations",
         value: d,
@@ -317,6 +340,8 @@ export type TurfBooking = {
   courts: number;
   /** Named courts held (automatic assignment); see lib/courts.ts. */
   court_ids?: string[] | null;
+  /** Court names as booked, matching `court_ids`; keeps old bills unchanged. */
+  court_labels?: string[] | null;
   /**
    * DEAD FIELD (currently unused): always created as `[]` — nothing in the
    * app writes to it. Snack sales linked to a booking today live entirely
@@ -787,6 +812,7 @@ export const toTurfBooking = (b: TurfBookingRow): TurfBooking =>
     end_time: b.end_time ?? null,
     courts: Number(b.courts ?? 1),
     court_ids: b.court_ids ?? null,
+    court_labels: b.court_labels ?? null,
     snacks: (b.snacks ?? []) as unknown as SnackSaleItem[],
     snacks_total: Number(b.snacks_total ?? 0),
     turf_amount: Number(b.turf_amount ?? 0),
@@ -1459,6 +1485,7 @@ export function useDeleteSnackCombo() {
 export async function backfillCourtIds(
   totalCourts: number,
   loadedRows?: TurfBooking[],
+  courtNames?: readonly string[],
 ): Promise<number> {
   // TurfTab already has the visible year-window rows. Avoid a second full-table
   // IndexedDB read on every mount; only fall back to the DB when no loaded
@@ -1469,14 +1496,23 @@ export async function backfillCourtIds(
     !!a && a.length === b.length && a.every((v, i) => v === b[i]);
   const stale = rows.filter((r) => {
     const want = held.get(r.id);
-    return !!want && !same(r.court_ids, want);
+    // Never save fewer courts than were booked.
+    return (
+      !!want && want.length >= bookingCourts(r) && !same(r.court_ids, want)
+    );
   });
   if (stale.length === 0) return 0;
   await db.transaction("rw", db.turf_bookings, async () => {
     await db.turf_bookings.bulkUpdate(
       stale.map((r) => ({
         key: r.id,
-        changes: { court_ids: held.get(r.id)! },
+        // Courts it keeps keep their booked names; only a moved one is renamed.
+        changes: {
+          court_ids: held.get(r.id)!,
+          court_labels: r.court_labels?.length
+            ? courtLabelsFor(held.get(r.id)!, courtNames, r)
+            : null,
+        },
       })),
     );
   });

@@ -9,7 +9,7 @@ import {
   type TabEntry,
 } from "./tabs";
 import { jsPDF } from "jspdf";
-import { courtsLabel, storedTurfAmount } from "@/lib/courts";
+import { storedTurfAmount } from "@/lib/courts";
 import { toast } from "sonner";
 import {
   BUSINESS_NAME,
@@ -36,6 +36,7 @@ import {
   type InvoiceSection,
 } from "./desktop";
 import { readCache } from "./data";
+import { savedCourtText } from "./court-text";
 import { rupees } from "./money";
 import { safeFilePart } from "./file-names";
 import type { SnackSale, TurfBooking } from "./ops";
@@ -1750,15 +1751,8 @@ function bookingReceiptRaw(
   const wide = paperInfo(readPrintSettings().paper).kind === "sheet";
   // Which named court(s) the booking holds — only worth printing when the
   // venue has more than one. Names come from the cached Settings value, so
-  // every caller gets the current names without passing them in.
-  const venue = readCache<{ total_courts?: number; court_names?: string[] }>(
-    "slot_durations",
-    {},
-  );
-  const courtText =
-    (venue.total_courts ?? 1) > 1 && (b.court_ids?.length ?? 0) > 0
-      ? courtsLabel(b.court_ids, venue.court_names)
-      : "";
+  // older bookings print current names and new ones their saved names.
+  const courtText = savedCourtText(b);
   return {
     kind: "Booking",
     docNo: b.booking_no,

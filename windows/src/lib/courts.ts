@@ -13,7 +13,7 @@
  * below). A booking takes `courts` of them — recorded as `court_ids` — for
  * [start, start + hours). A slot is full once the courts in use reach
  * `totalCourts`; the count (`courts`) drives money and utilisation, the ids
- * drive occupancy and audit.
+ * drive occupancy and audit. `court_labels` keeps the names as booked.
  */
 import { isCancelled, isLive } from "./bill-state";
 import { businessMinutes, parseMinutes } from "@/lib/time-slot-utils";
@@ -217,7 +217,8 @@ export const utilisationPct = (
  *
  * A venue's courts are c1…cN (stable ids by position); Settings only edits
  * their display names. A booking stores the ids it holds in `court_ids`, and
- * the app PICKS them (lowest free ids first) — the person never chooses.
+ * staff tap the exact courts on the booking screen ("Auto pick" takes the
+ * lowest free ids).
  * Rows saved before named courts have no `court_ids`; `resolveCourtIds`
  * gives them a deterministic assignment so every read agrees.
  * ------------------------------------------------------------------------ */
@@ -278,53 +279,68 @@ type WithCourtIds = CourtBooking & {
 };
 
 /** Stored ids that are usable: distinct, inside the venue, enough of them. */
-const validStored = (b: WithCourtIds, valid: Set<string>): string[] | null => {
-  const ids = [...new Set(b.court_ids ?? [])].filter((id) => valid.has(id));
+const validStored = (b: WithCourtIds): string[] | null => {
+  // A court above today's count is still the court that was booked: lowering
+  // the venue's count must never move a saved booking.
+  const ids = [...new Set(b.court_ids ?? [])].filter((id) =>
+    /^c[1-9]\d*$/.test(id),
+  );
   return ids.length >= bookingCourts(b) ? ids.slice(0, bookingCourts(b)) : null;
 };
 
 /**
- * booking id -> the court ids it holds. Stored `court_ids` win; bookings with
- * none (legacy rows, or ids for a court that no longer exists) are assigned
- * greedily in (date, start, created_at, id) order around what is already
- * held. Deterministic, so every screen and export agrees. Cancelled bookings
- * hold nothing and are omitted. If a legacy row cannot fit anywhere (the data
- * was already overbooked) it falls back to the lowest ids rather than throwing.
+ * booking id -> the court ids it holds. Bookings are read in (date, start,
+ * created_at, id) order. A stored `court_ids` wins unless an earlier booking
+ * already holds one of those courts at the same time; only the clashing court
+ * is then replaced. Bookings with no usable ids (legacy rows, or a court that
+ * no longer exists) are assigned around what is held. Deterministic, so every
+ * screen and export agrees. Cancelled bookings hold nothing and are omitted.
+ * When nothing is free (the data was already overbooked) the stored ids, or
+ * the lowest ids, are used rather than throwing.
  */
 export function resolveCourtIds(
   bookings: readonly WithCourtIds[],
   totalCourts: number,
 ): Map<string, string[]> {
   const all = courtIdsFor(totalCourts);
-  const valid = new Set(all);
   const out = new Map<string, string[]>();
   const busy = new Map<string, [number, number][]>(all.map((c) => [c, []]));
   const clash = (c: string, iv: [number, number]) =>
-    busy.get(c)!.some(([s, e]) => iv[0] < e && s < iv[1]);
+    (busy.get(c) ?? []).some(([s, e]) => iv[0] < e && s < iv[1]);
+  const hold = (b: WithCourtIds, ids: string[]) => {
+    out.set(b.id!, ids);
+    const iv = absInterval(b);
+    if (iv) for (const c of ids) busy.set(c, [...(busy.get(c) ?? []), iv]);
+  };
 
-  const live = bookings.filter((b) => isLive(b) && b.id);
+  const live = bookings
+    .filter((b) => isLive(b) && b.id)
+    .sort(
+      (a, b) =>
+        (absInterval(a)?.[0] ?? 0) - (absInterval(b)?.[0] ?? 0) ||
+        (a.created_at ?? "").localeCompare(b.created_at ?? "") ||
+        (a.id ?? "").localeCompare(b.id ?? ""),
+    );
   const pending: WithCourtIds[] = [];
   for (const b of live) {
-    const ids = validStored(b, valid);
+    const ids = validStored(b);
     const iv = absInterval(b);
-    if (ids) {
-      out.set(b.id!, ids);
-      if (iv) for (const c of ids) busy.get(c)!.push(iv);
-    } else pending.push(b);
+    if (ids && (!iv || ids.every((c) => !clash(c, iv)))) hold(b, ids);
+    else pending.push(b);
   }
-  pending.sort(
-    (a, b) =>
-      (absInterval(a)?.[0] ?? 0) - (absInterval(b)?.[0] ?? 0) ||
-      (a.created_at ?? "").localeCompare(b.created_at ?? "") ||
-      (a.id ?? "").localeCompare(b.id ?? ""),
-  );
   for (const b of pending) {
     const n = Math.min(bookingCourts(b), all.length);
     const iv = absInterval(b);
     const free = iv ? all.filter((c) => !clash(c, iv)) : all;
-    const picked = (free.length >= n ? free : all).slice(0, n);
-    out.set(b.id!, picked);
-    if (iv) for (const c of picked) busy.get(c)!.push(iv);
+    const stored = validStored(b);
+    const kept = (stored ?? []).filter((c) => !iv || !clash(c, iv));
+    const fill = [...kept, ...free.filter((c) => !kept.includes(c))];
+    const want = stored ? stored.length : n;
+    const picked =
+      fill.length >= want
+        ? sortCourtIds(fill.slice(0, want))
+        : (stored ?? all.slice(0, n));
+    hold(b, picked);
   }
   return out;
 }
@@ -392,4 +408,187 @@ export function assignCourts(
   const free = freeCourtIdsFor(occupied, totalCourts, start, minutes);
   const need = Math.max(1, Math.round(courts) || 1);
   return free.length >= need ? free.slice(0, need) : null;
+}
+
+/* ------------------------------------------------------------------------ *
+ * CHOOSING COURTS, COURT TEXT AND COURT-WISE FIGURES
+ * ------------------------------------------------------------------------ */
+
+/** Court ids in court-number order (c2 before c10). */
+export const sortCourtIds = (ids: readonly string[]): string[] =>
+  [...ids].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
+
+/** Drop picked courts that are not in `free`; `removed` lists what went. */
+export function prunePicked(
+  picked: readonly string[],
+  free: readonly string[],
+): { kept: string[]; removed: string[] } {
+  const open = new Set(free);
+  return {
+    kept: picked.filter((c) => open.has(c)),
+    removed: picked.filter((c) => !open.has(c)),
+  };
+}
+
+/** "Auto pick": adds the lowest free court that is not picked yet. */
+export function autoPickNext(
+  picked: readonly string[],
+  free: readonly string[],
+): string[] {
+  const next = free.find((c) => !picked.includes(c));
+  return next ? sortCourtIds([...picked, next]) : [...picked];
+}
+
+type NamedBooking = {
+  court_ids?: readonly string[] | null;
+  court_labels?: readonly string[] | null;
+};
+
+/** Venue settings the court text needs. */
+export type CourtVenue = {
+  total_courts?: number;
+  court_names?: readonly string[] | undefined;
+};
+
+/**
+ * Names to save on a booking. A court the booking already held keeps the name
+ * it was booked under, so editing never renames an old bill.
+ */
+export const courtLabelsFor = (
+  ids: readonly string[],
+  names?: readonly string[] | null,
+  original?: NamedBooking | null,
+): string[] =>
+  ids.map((id) => {
+    const i = original?.court_ids?.indexOf(id) ?? -1;
+    return (i >= 0 && original?.court_labels?.[i]) || courtLabel(id, names);
+  });
+
+/**
+ * The one court text for a booking: the names saved with it, else (older
+ * bookings) the current names when the venue has more than one court.
+ */
+export function bookingCourtText(b: NamedBooking, venue: CourtVenue): string {
+  if (b.court_labels?.length) return b.court_labels.join(", ");
+  return (venue.total_courts ?? 1) > 1 || b.court_ids?.some((id) => id !== "c1")
+    ? courtsLabel(b.court_ids, venue.court_names)
+    : "";
+}
+
+export type CourtPerformanceRow = {
+  id: string;
+  name: string;
+  bookings: number;
+  hours: number;
+  revenue: number;
+  sharePct: number;
+};
+
+/**
+ * One row per court. Pass only the bookings that count as turf revenue. A
+ * booking counts once for each of its courts, gives each court its full hours,
+ * and splits its turf amount equally (any rounding goes to the first court).
+ */
+export function courtPerformance(
+  bookings: readonly (WithCourtIds & Parameters<typeof storedTurfAmount>[0])[],
+  held: ReadonlyMap<string, readonly string[]>,
+  totalCourts: number,
+  names?: readonly string[] | null,
+): CourtPerformanceRow[] {
+  // Courts removed from the venue keep their row, so totals still add up.
+  const ids = new Set(courtIdsFor(totalCourts));
+  for (const b of bookings)
+    for (const id of (b.id ? held.get(b.id) : null) ?? []) ids.add(id);
+  const rows = sortCourtIds([...ids]).map((id) => ({
+    id,
+    name: courtLabel(id, names),
+    bookings: 0,
+    hours: 0,
+    revenue: 0,
+    sharePct: 0,
+  }));
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  for (const b of bookings) {
+    const ids = sortCourtIds((b.id ? held.get(b.id) : null) ?? []).filter(
+      (id) => byId.has(id),
+    );
+    if (ids.length === 0) continue;
+    const amount = rupees(storedTurfAmount(b));
+    const each = rupees(amount / ids.length);
+    ids.forEach((id, i) => {
+      const r = byId.get(id)!;
+      r.bookings += 1;
+      r.hours += Number(b.hours) || 0;
+      r.revenue += i === 0 ? amount - each * (ids.length - 1) : each;
+    });
+  }
+  const totalHours = rows.reduce((n, r) => n + r.hours, 0);
+  for (const r of rows)
+    r.sharePct =
+      totalHours > 0 ? Math.round((r.hours / totalHours) * 1000) / 10 : 0;
+  return rows;
+}
+
+/** All saved names, padded to `total`: names of removed courts are kept. */
+export const keepCourtNames = (
+  total: number,
+  names?: readonly (string | null | undefined)[] | null,
+): string[] => courtNamesFor(Math.max(total, names?.length ?? 0), names);
+
+/**
+ * Bookings not yet finished that hold a court above `newTotal`. The count must
+ * not be lowered while there are any; `minTotal` is the lowest safe count.
+ */
+export function bookingsBlockingCount(
+  bookings: readonly WithCourtIds[],
+  oldTotal: number,
+  newTotal: number,
+  now: Date = new Date(),
+): { count: number; minTotal: number } {
+  const held = resolveCourtIds(bookings, oldTotal);
+  const nowAbs =
+    Math.round(
+      Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86_400_000,
+    ) *
+      1440 +
+    now.getHours() * 60 +
+    now.getMinutes();
+  let count = 0;
+  let minTotal = newTotal;
+  for (const b of bookings) {
+    const ids = b.id ? held.get(b.id) : null;
+    const iv = absInterval(b);
+    if (!ids || !iv || iv[1] <= nowAbs) continue;
+    const highest = Math.max(...ids.map((id) => Number(id.slice(1))));
+    if (highest <= newTotal) continue;
+    count += 1;
+    minTotal = Math.max(minTotal, highest);
+  }
+  return { count, minTotal };
+}
+
+/**
+ * Removed courts an edited booking may still keep: only its own, only while the
+ * new time stays inside the booked time, and only if nobody else holds them.
+ */
+export function keptRemovedCourts(
+  original: WithCourtIds | null | undefined,
+  originalIds: readonly string[],
+  occupied: ReadonlyMap<number, ReadonlySet<string>>,
+  totalCourts: number,
+  date: string,
+  start: number,
+  minutes: number,
+): string[] {
+  const was = original ? absInterval(original) : null;
+  const day = dayNumber(date);
+  if (!was || day === null) return [];
+  const from = day * 1440 + start;
+  if (from < was[0] || from + minutes > was[1]) return [];
+  return originalIds.filter((id) => {
+    if (Number(id.slice(1)) <= totalCourts) return false;
+    for (let m = start; m < start + minutes; m++)
+      if (occupied.get(m)?.has(id)) return false;
+    return true;
+  });
 }

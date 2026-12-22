@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { savedCourtText } from "@/lib/court-text";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -168,6 +169,7 @@ export function TurfCalendarCard() {
                           ? `${b.start_time}–${b.end_time} · `
                           : ""}
                         {b.customer_name}
+                        {savedCourtText(b) ? ` · ${savedCourtText(b)}` : ""}
                       </span>
                       <span className="shrink-0 font-medium">
                         {money(b.total_amount)}

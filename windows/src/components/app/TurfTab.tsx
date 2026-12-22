@@ -1,5 +1,6 @@
 import { isCancelled, isLive } from "@/lib/bill-state";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { savedCourtText } from "@/lib/court-text";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -110,11 +111,15 @@ import {
 } from "@/lib/ops";
 import {
   assignCourts,
+  autoPickNext,
+  courtLabelsFor,
+  keptRemovedCourts,
+  prunePicked,
+  sortCourtIds,
   buildCourtOccupancy,
   courtsLabel,
   freeCourtIdsFor,
   resolveCourtIds,
-  clampToVenue,
   effectiveRatePerHour,
   storedTurfAmount,
   turfPrice,
@@ -395,7 +400,8 @@ export function TurfTab({
   // Stable fallbacks: `data = []` is a new array per render until the query
   // resolves, which would defeat the memos below that depend on these.
   const { data: ratesData } = useTurfRates();
-  const { data: bookingsData } = useTurfBookings();
+  const { data: bookingsData, isFetchedAfterMount: bookingsLoaded } =
+    useTurfBookings();
   const rates = useMemo(() => ratesData ?? [], [ratesData]);
   const bookings = useMemo(() => bookingsData ?? [], [bookingsData]);
   const create = useCreateTurfBooking();
@@ -428,7 +434,10 @@ export function TurfTab({
     status: "Confirmed",
   });
   const [bookingStep, setBookingStep] = useState<1 | 2 | 3 | 4>(1);
-  const [courts, setCourts] = useState(1);
+  const [pickedCourts, setPickedCourts] = useState<string[]>([]);
+  const courts = pickedCourts.length;
+  // Set while saving, so the booking just written doesn't count against itself.
+  const savingRef = useRef(false);
   const [dayPart, setDayPart] = useState<DayPartId>(defaultDayPart());
   const [interval, setInterval] = useState<number>(60);
   const [selectedSlots, setSelectedSlots] = useState<number[]>([]);
@@ -452,7 +461,8 @@ export function TurfTab({
   const [notes, setNotes] = useState("");
 
   // Slot durations + court count switched on globally in Settings → Turf rates.
-  const { data: slotDurations } = useSlotDurations();
+  const { data: slotDurations, isFetchedAfterMount: courtsLoaded } =
+    useSlotDurations();
   const totalCourts = Math.max(1, Number(slotDurations?.total_courts ?? 1));
   const courtNames = slotDurations?.court_names;
 
@@ -473,8 +483,11 @@ export function TurfTab({
   // court that was removed) so a booking's court never drifts afterwards.
   const qcCourts = useQueryClient();
   useEffect(() => {
+    // Until the saved court count and bookings are read, the defaults (1
+    // court, cached rows) would rewrite real court choices.
+    if (!courtsLoaded || !bookingsLoaded) return;
     let live = true;
-    backfillCourtIds(totalCourts, bookings)
+    backfillCourtIds(totalCourts, bookings, courtNames)
       .then((n) => {
         if (live && n > 0)
           void qcCourts.invalidateQueries({ queryKey: ["turf_bookings"] });
@@ -483,7 +496,7 @@ export function TurfTab({
     return () => {
       live = false;
     };
-  }, [totalCourts, qcCourts, bookings]);
+  }, [courtsLoaded, bookingsLoaded, totalCourts, courtNames, qcCourts, bookings]);
 
   /**
    * Slot-grid marks (in the currently selected `interval`) that overlap an
@@ -500,15 +513,15 @@ export function TurfTab({
       for (const part of PICKER_PARTS) {
         const [from, to] = partWindow(part);
         for (let m = from; m < to; m += interval) {
-          // Taken when this selection's courts don't fit the free courts.
+          // Taken only when no court at all is free.
           const overlaps =
-            assignCourts(occupied, totalCourts, m, interval, courts) === null;
+            assignCourts(occupied, totalCourts, m, interval, 1) === null;
           if (overlaps) taken.push(m);
         }
       }
       return taken;
     };
-  }, [occupiedMinutesOn, interval, courts, totalCourts]);
+  }, [occupiedMinutesOn, interval, totalCourts]);
 
   // Business-day minutes (360 … 3240): a night that runs past midnight is one
   // continuous range, and 1800+ are the NEXT business day's hours so a
@@ -587,12 +600,6 @@ export function TurfTab({
     () => allowedIntervalsFor(slotDurations),
     [slotDurations],
   );
-  // The court count can outgrow the venue (Settings lowered, or an old
-  // booking opened for edit). Clamp the WORKING value so the price, the
-  // saved `courts` and the effective rate all use the same number.
-  useEffect(() => {
-    setCourts((c) => clampToVenue(c, totalCourts));
-  }, [totalCourts]);
   useEffect(() => {
     if (allowedIntervals.includes(interval)) return;
     // Snap to the closest available duration and clear the picked time.
@@ -608,33 +615,61 @@ export function TurfTab({
   const bookedMinutes = selectedSlots.length * interval;
   const hours = bookedMinutes / 60;
 
-  /** Court(s) the app will give the current selection, shown in the summary. */
-  const previewCourts = useMemo(() => {
-    if (totalCourts <= 1 || selectedSlots.length === 0 || hours <= 0) return "";
-    const start = Math.min(...selectedSlots);
-    const occ = occupiedMinutesOn(form.booking_date, editingId);
-    const held = editingId ? (heldCourts.get(editingId) ?? null) : null;
-    const span = Math.round(hours * 60);
-    let ids: string[] | null = null;
-    if (held && held.length === courts) {
-      const free = freeCourtIdsFor(occ, totalCourts, start, span);
-      if (held.every((c) => free.includes(c))) ids = [...held];
+  /** Free venue courts, plus removed courts an edited booking already holds. */
+  const freeCourtsForWindow = useCallback(
+    (date: string, start: number, minutes: number) => {
+      const occupied = occupiedMinutesOn(date, editingId);
+      const original = bookings.find((b) => b.id === editingId);
+      return sortCourtIds([
+        ...freeCourtIdsFor(occupied, totalCourts, start, minutes),
+        ...keptRemovedCourts(
+          original,
+          (original && heldCourts.get(original.id)) ?? [],
+          occupied,
+          totalCourts,
+          date,
+          start,
+          minutes,
+        ),
+      ]);
+    },
+    [occupiedMinutesOn, editingId, bookings, totalCourts, heldCourts],
+  );
+
+  /** Courts free for the whole selected time. */
+  const freeCourtIds = useMemo(() => {
+    if (selectedSlots.length === 0) return [];
+    return freeCourtsForWindow(
+      form.booking_date,
+      Math.min(...selectedSlots),
+      selectedSlots.length * interval,
+    );
+  }, [selectedSlots, interval, freeCourtsForWindow, form.booking_date]);
+
+  // Drop picked courts that the current date and time can't take. A one-court
+  // venue has nothing to choose, so its court is picked for you.
+  useEffect(() => {
+    if (!courtsLoaded || savingRef.current || selectedSlots.length === 0) return;
+    const { kept, removed } = prunePicked(pickedCourts, freeCourtIds);
+    if (removed.length > 0) {
+      setPickedCourts(kept);
+      toast.info(
+        `${courtsLabel(removed, courtNames)} removed — not free for this time.`,
+      );
+    } else if (totalCourts === 1 && kept.length === 0 && freeCourtIds[0]) {
+      setPickedCourts([freeCourtIds[0]]);
     }
-    ids ??= assignCourts(occ, totalCourts, start, span, courts);
-    return ids ? courtsLabel(ids, courtNames) : "";
   }, [
-    totalCourts,
+    courtsLoaded,
     selectedSlots,
-    hours,
-    occupiedMinutesOn,
-    form.booking_date,
-    editingId,
-    heldCourts,
-    courts,
+    freeCourtIds,
+    pickedCourts,
+    totalCourts,
     courtNames,
   ]);
+
   // Full hours at the hourly rate + a supported 30-minute remainder.
-  const turfAmount = rateRow
+  const turfAmount = rateRow && courts > 0
     ? turfPrice(priceForDuration(rateRow, bookedMinutes), courts)
     : 0;
   const gross = turfAmount;
@@ -830,7 +865,7 @@ export function TurfTab({
       payment_mode: b.payment_mode,
       status: b.status,
     });
-    setCourts(Math.max(1, Number(b.courts ?? 1)));
+    setPickedCourts(heldCourts.get(b.id) ?? [...(b.court_ids ?? [])]);
     setDiscount(b.discount ? String(b.discount) : "");
     setNotes(b.notes ?? "");
     setDayPart(nextDayPart);
@@ -867,7 +902,7 @@ export function TurfTab({
       payment_mode: "Cash",
       status: "Confirmed",
     });
-    setCourts(1);
+    setPickedCourts([]);
     setSelectedSlots([]);
     setDiscount("");
     setNotes("");
@@ -914,36 +949,26 @@ export function TurfTab({
       return;
     }
     const sorted = [...selectedSlots].sort((a, b) => a - b);
-    // Courts are named and assigned automatically: the booking holds the
-    // SAME court(s) for its whole window, so ask for a real assignment on
-    // live occupancy. This also catches raising the court stepper AFTER
-    // picking slots. When editing, keep the booking's current court(s) if
-    // they are still free so a plain edit never shuffles the court.
-    const startM = sorted[0]!;
-    const spanMin = Math.round(hours * 60);
-    const courtsFor = (
-      date: string,
-      excludeId: string | null,
-      keep: readonly string[] | null,
-    ): string[] | null => {
-      const occ = occupiedMinutesOn(date, excludeId);
-      if (keep && keep.length === courts) {
-        const free = freeCourtIdsFor(occ, totalCourts, startM, spanMin);
-        if (keep.every((c) => free.includes(c))) return [...keep];
-      }
-      return assignCourts(occ, totalCourts, startM, spanMin, courts);
-    };
-    const firstCourts = courtsFor(
+    if (courts === 0) {
+      toast.error("Pick at least one court");
+      return;
+    }
+    // Check the tapped courts against live occupancy before saving.
+    const free = freeCourtsForWindow(
       form.booking_date,
-      editingId,
-      editingId ? (heldCourts.get(editingId) ?? null) : null,
+      sorted[0]!,
+      Math.round(hours * 60),
     );
-    if (!firstCourts) {
+    const { removed } = prunePicked(pickedCourts, free);
+    if (removed.length > 0) {
       toast.error(
-        `Not enough free courts for ${courts} court${courts > 1 ? "s" : ""} in that time — pick other slots or fewer courts`,
+        `${courtsLabel(removed, courtNames)} not free for this time — pick another court`,
       );
       return;
     }
+    const original = editingId
+      ? bookings.find((b) => b.id === editingId)
+      : undefined;
     // Whole rupee — same free-text-input concern as discountValue above.
     const advance = rupees(Number(form.advance_paid) || 0);
 
@@ -963,7 +988,11 @@ export function TurfTab({
       start_time: minuteLabel(sorted[0]!),
       end_time: minuteLabel(sorted[sorted.length - 1]! + interval),
       courts,
-      court_ids: firstCourts,
+      court_ids: pickedCourts,
+      court_labels:
+        totalCourts > 1 || original?.court_labels?.length
+          ? courtLabelsFor(pickedCourts, courtNames, original)
+          : null,
       snacks: [],
       snacks_total: 0,
       turf_amount: turfAmount,
@@ -971,7 +1000,6 @@ export function TurfTab({
 
     if (editingId) {
       // Rescheduling an existing booking updates one record.
-      const original = bookings.find((b) => b.id === editingId);
       const previousAdvance = rupees(Number(original?.advance_paid) || 0);
       const delta = advance - previousAdvance;
       const patch = {
@@ -1025,6 +1053,7 @@ export function TurfTab({
 
     let firstSaved: Awaited<ReturnType<typeof create.mutateAsync>> | null =
       null;
+    savingRef.current = true;
     try {
       firstSaved = await create.mutateAsync({
         ...basePayload,
@@ -1056,9 +1085,11 @@ export function TurfTab({
         throw e;
       }
     } catch (e) {
+      savingRef.current = false;
       toast.error(errorMessage(e, "Could not save booking"));
       return;
     }
+    savingRef.current = false;
 
     toast.success("Booking saved");
     if (firstSaved && printSettings.autoPrint)
@@ -1079,6 +1110,7 @@ export function TurfTab({
       advance_cash: "",
     });
     setSelectedSlots([]);
+    setPickedCourts([]);
     setDiscount("");
     setNotes("");
     setBookingStep(1);
@@ -1144,8 +1176,20 @@ export function TurfTab({
                   setForm((f) => ({ ...f, booking_date: d }));
                   setSelectedSlots([]);
                 }}
-                courts={courts}
-                onCourtsChange={setCourts}
+                pickedCourts={pickedCourts}
+                onToggleCourt={(id) =>
+                  setPickedCourts((p) =>
+                    p.includes(id)
+                      ? p.filter((c) => c !== id)
+                      : sortCourtIds([...p, id]),
+                  )
+                }
+                onAutoPick={() =>
+                  setPickedCourts((p) => autoPickNext(p, freeCourtIds))
+                }
+                onClearCourts={() => setPickedCourts([])}
+                freeCourtIds={freeCourtIds}
+                courtNames={courtNames}
                 dayPart={dayPart}
                 onDayPartChange={setDayPart}
                 interval={interval}
@@ -1159,7 +1203,6 @@ export function TurfTab({
                 bookedSlots={bookedSlots}
                 totalCourts={totalCourts}
                 freeCourtsBySlot={freeCourtsBySlot}
-                assignedCourtsLabel={previewCourts}
                 activeRates={activeRates}
                 turfAmount={turfAmount}
                 gross={gross}
@@ -1349,10 +1392,7 @@ export function TurfTab({
                               Courts: b.courts,
                               ...(totalCourts > 1
                                 ? {
-                                    "Court name": courtsLabel(
-                                      heldCourts.get(b.id),
-                                      courtNames,
-                                    ),
+                                    "Court name": savedCourtText(b),
                                   }
                                 : {}),
                               Hours: b.hours,
@@ -1578,8 +1618,8 @@ export function TurfTab({
                                   : ""}{" "}
                                 · {b.slot_name} · {hoursLabel(b.hours)} ×{" "}
                                 {b.courts ?? 1} court × {money(b.rate_per_hour)}
-                                {totalCourts > 1 && heldCourts.get(b.id)
-                                  ? ` · ${courtsLabel(heldCourts.get(b.id), courtNames)}`
+                                {savedCourtText(b)
+                                  ? ` · ${savedCourtText(b)}`
                                   : ""}
                               </p>
                               {(b.snacks ?? []).length > 0 && (

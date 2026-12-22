@@ -4,7 +4,7 @@ import {
   useState,
   type TouchEvent as ReactTouchEvent,
 } from "react";
-import { CalendarIcon, Minus, Plus } from "lucide-react";
+import { CalendarIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Label } from "@/components/ui/label";
@@ -14,7 +14,12 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { cn, localDateStr } from "@/lib/utils";
-import { MAX_COURTS } from "@/lib/ops";
+import {
+  courtIdsFor,
+  courtLabel,
+  courtsLabel,
+  sortCourtIds,
+} from "@/lib/courts";
 import { canEndAt } from "@/lib/slot-selection";
 
 import {
@@ -43,8 +48,14 @@ const startOfWeek = (dateStr: string) => {
 type Props = {
   date: string;
   onDateChange: (date: string) => void;
-  courts: number;
-  onCourtsChange: (courts: number) => void;
+  /** Court ids the staff have tapped, e.g. ["c3", "c7"]. */
+  pickedCourts: readonly string[];
+  onToggleCourt: (id: string) => void;
+  onAutoPick: () => void;
+  onClearCourts: () => void;
+  /** Courts free for the whole selected time (empty until a time is picked). */
+  freeCourtIds: readonly string[];
+  courtNames?: readonly string[] | undefined;
   dayPart: DayPartId;
   onDayPartChange: (part: DayPartId) => void;
   interval: number;
@@ -55,19 +66,21 @@ type Props = {
   selected: number[];
   onToggleSlot: (mins: number) => void;
   bookedSlots: number[];
-  /** Venue's total court count. Only >1 turns on the per-slot free-count detail. */
+  /** Venue's total court count. */
   totalCourts?: number;
-  /** minute -> courts still free at that minute. Omit to keep the plain booked/free grid. */
+  /** minute -> courts still free in that slot. */
   freeCourtsBySlot?: Map<number, number>;
-  /** Named court(s) the app will give this selection, e.g. "Court 2". */
-  assignedCourtsLabel?: string;
 };
 
 export function TimeSlotPicker({
   date,
   onDateChange,
-  courts,
-  onCourtsChange,
+  pickedCourts,
+  onToggleCourt,
+  onAutoPick,
+  onClearCourts,
+  freeCourtIds,
+  courtNames,
   dayPart,
   onDayPartChange,
   interval,
@@ -78,12 +91,25 @@ export function TimeSlotPicker({
   bookedSlots,
   totalCourts,
   freeCourtsBySlot,
-  assignedCourtsLabel,
 }: Props) {
   // Only worth surfacing on multi-court venues — a single-court venue's
   // "N of M free" would always just repeat the booked/free state already
   // shown by the slot's disabled styling.
-  const showCourtCounts = (totalCourts ?? 1) > 1;
+  const venueCourts = totalCourts ?? 1;
+  const showCourtCounts = venueCourts > 1;
+  // Includes removed courts that the booking being edited still holds.
+  const courtIds = sortCourtIds([
+    ...new Set([
+      ...courtIdsFor(venueCourts),
+      ...pickedCourts,
+      ...freeCourtIds,
+    ]),
+  ]);
+  const freeSet = new Set(freeCourtIds);
+  // Renamed courts need wider buttons; default "Court N" shows the number only.
+  const renamed = courtIds.some(
+    (id) => courtLabel(id, courtNames) !== `Court ${id.slice(1)}`,
+  );
   const [pickerOpen, setPickerOpen] = useState(false);
   const week = useMemo(() => {
     const start = startOfWeek(date);
@@ -212,36 +238,6 @@ export function TimeSlotPicker({
         </Button>
       </div>
 
-      {/* Courts stepper */}
-      <div className="frost-soft flex items-center justify-between rounded-xl border px-3 py-2.5">
-        <Label className="micro-label">No. of courts</Label>
-        <div className="flex items-center gap-3">
-          <Button
-            type="button"
-            size="icon"
-            variant="outline"
-            aria-label="Decrease courts"
-            onClick={() => onCourtsChange(Math.max(1, courts - 1))}
-          >
-            <Minus className="h-4 w-4" />
-          </Button>
-          <span className="w-6 text-center text-sm font-semibold">
-            {courts}
-          </span>
-          <Button
-            type="button"
-            size="icon"
-            variant="outline"
-            aria-label="Increase courts"
-            onClick={() =>
-              onCourtsChange(Math.min(totalCourts ?? MAX_COURTS, courts + 1))
-            }
-          >
-            <Plus className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
-
       {/* Slot duration toggle */}
       <div className="space-y-1.5">
         <Label className="micro-label">Slot duration</Label>
@@ -308,52 +304,6 @@ export function TimeSlotPicker({
         })}
       </div>
 
-      {/* Availability strip */}
-      <div className="frost-soft space-y-1.5 rounded-lg border p-2.5">
-        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-          <span>
-            {slots.filter((m) => !booked.has(m)).length} free ·{" "}
-            {slots.filter((m) => booked.has(m)).length} booked
-          </span>
-          <span className="flex items-center gap-2">
-            <span className="flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-success" />
-              free
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-destructive" />
-              booked
-            </span>
-          </span>
-        </div>
-        {/* Purely decorative — the same free/booked state is already
-            conveyed with a text label in the legend above and, in the
-            interactive slot grid below, via `disabled` + strikethrough
-            text (not color alone). Hidden from assistive tech so a
-            screen reader doesn't read out an unlabeled row of colored
-            segments with no information a sighted user gets that isn't
-            already announced elsewhere. */}
-        <div
-          aria-hidden="true"
-          className="flex h-2 gap-0.5 overflow-hidden rounded-full"
-        >
-          {slots.map((m) => (
-            <span
-              key={m}
-              title={`${minuteLabel(m, interval < 60)} — ${booked.has(m) ? "booked" : selected.includes(m) ? "selected" : "free"}`}
-              className={cn(
-                "flex-1",
-                booked.has(m)
-                  ? "bg-destructive"
-                  : selected.includes(m)
-                    ? "bg-primary"
-                    : "bg-success/60",
-              )}
-            />
-          ))}
-        </div>
-      </div>
-
       {/* Slot grid */}
       <div
         onTouchStart={onTouchStart}
@@ -377,6 +327,11 @@ export function TimeSlotPicker({
           const isSelected = selected.includes(m);
           const isEnd = !isSelected && endBoundary === m;
           const freeCourts = freeCourtsBySlot?.get(m);
+          const isPartial =
+            showCourtCounts &&
+            freeCourts !== undefined &&
+            freeCourts > 0 &&
+            freeCourts < venueCourts;
           return (
             <button
               key={m}
@@ -396,7 +351,9 @@ export function TimeSlotPicker({
                 !isBooked &&
                   !isSelected &&
                   !isEnd &&
-                  "frost-soft hover:border-primary hover:text-primary",
+                  (isPartial
+                    ? "border-amber-500 bg-amber-500/10 text-amber-700 hover:border-primary dark:text-amber-300"
+                    : "frost-soft hover:border-primary hover:text-primary"),
               )}
             >
               {minuteLabel(m, interval < 60)}
@@ -410,7 +367,7 @@ export function TimeSlotPicker({
                   boundary marker, which has its own label to show). */}
               {showCourtCounts && !isEnd && freeCourts !== undefined && (
                 <span className="block text-[11px] font-normal opacity-70">
-                  {isBooked ? "full" : `${freeCourts}/${totalCourts} free`}
+                  {isBooked ? "full" : `${freeCourts}/${venueCourts} free`}
                 </span>
               )}
             </button>
@@ -487,9 +444,79 @@ export function TimeSlotPicker({
         ))}
       </div>
 
+      {/* Court grid */}
+      {courtIds.length > 1 ? (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <Label className="micro-label">Courts</Label>
+            <div className="flex gap-1">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={onAutoPick}
+                disabled={freeCourtIds.every((c) => pickedCourts.includes(c))}
+              >
+                Auto pick
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={onClearCourts}
+                disabled={pickedCourts.length === 0}
+              >
+                Clear
+              </Button>
+            </div>
+          </div>
+          <div
+            className={cn(
+              "grid gap-1.5",
+              renamed ? "grid-cols-3" : "grid-cols-5",
+            )}
+          >
+            {courtIds.map((id) => {
+              const name = courtLabel(id, courtNames);
+              const picked = pickedCourts.includes(id);
+              const busy = selected.length > 0 && !freeSet.has(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-label={busy ? `${name}, booked` : name}
+                  aria-pressed={picked}
+                  disabled={!picked && (selected.length === 0 || busy)}
+                  onClick={() => onToggleCourt(id)}
+                  className={cn(
+                    "h-10 truncate rounded-lg border px-1 text-xs font-medium transition-colors",
+                    picked
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : busy
+                        ? "cursor-not-allowed bg-muted text-muted-foreground line-through"
+                        : "bg-card hover:border-primary disabled:opacity-60",
+                  )}
+                >
+                  {renamed ? name : id.slice(1)}
+                </button>
+              );
+            })}
+          </div>
+          {selected.length > 0 && freeCourtIds.length === 0 && (
+            <p className="text-xs text-destructive">
+              No single court is free for this whole time
+            </p>
+          )}
+        </div>
+      ) : (
+        <p className="text-center text-[11px] text-muted-foreground">
+          Venue is set to 1 court. Change it in Settings → Turf rates.
+        </p>
+      )}
+
       <p className="frost-well rounded-lg border py-2 text-center text-xs text-muted-foreground">
         {selected.length > 0
-          ? `${rangeLabel(selected, interval)}${crossesDay ? ` (ends ${nextDateLabel})` : ""} · ${durationLabel(totalMins)} × ${courts} court${courts > 1 ? "s" : ""}${assignedCourtsLabel ? ` · ${assignedCourtsLabel}` : ""}`
+          ? `${rangeLabel(selected, interval)}${crossesDay ? ` (ends ${nextDateLabel})` : ""} · ${durationLabel(totalMins)}${pickedCourts.length > 0 ? ` · ${courtsLabel(pickedCourts, courtNames)} · ${pickedCourts.length} court${pickedCourts.length > 1 ? "s" : ""}` : " · pick a court"}`
           : "Tap a start slot, then an end slot"}
       </p>
     </div>

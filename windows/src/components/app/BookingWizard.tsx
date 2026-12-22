@@ -62,8 +62,12 @@ export function BookingWizard({
   form,
   setForm,
   onDateChange,
-  courts,
-  onCourtsChange,
+  pickedCourts,
+  onToggleCourt,
+  onAutoPick,
+  onClearCourts,
+  freeCourtIds,
+  courtNames,
   dayPart,
   onDayPartChange,
   interval,
@@ -74,7 +78,6 @@ export function BookingWizard({
   bookedSlots,
   totalCourts,
   freeCourtsBySlot,
-  assignedCourtsLabel,
   activeRates,
   turfAmount,
   gross,
@@ -97,8 +100,12 @@ export function BookingWizard({
   form: BookingFormState;
   setForm: Dispatch<SetStateAction<BookingFormState>>;
   onDateChange: (date: string) => void;
-  courts: number;
-  onCourtsChange: (n: number) => void;
+  pickedCourts: readonly string[];
+  onToggleCourt: (id: string) => void;
+  onAutoPick: () => void;
+  onClearCourts: () => void;
+  freeCourtIds: readonly string[];
+  courtNames?: readonly string[] | undefined;
   dayPart: DayPartId;
   onDayPartChange: (p: DayPartId) => void;
   interval: number;
@@ -111,8 +118,6 @@ export function BookingWizard({
   totalCourts?: number;
   /** minute -> courts still free at that minute, for multi-court venues. */
   freeCourtsBySlot?: Map<number, number>;
-  /** Named court(s) the app will assign to the current selection. */
-  assignedCourtsLabel?: string;
   activeRates: TurfRate[];
   turfAmount: number;
   gross: number;
@@ -132,9 +137,10 @@ export function BookingWizard({
   onCancelEdit?: () => void;
 }) {
   const [extrasExpanded, setExtrasExpanded] = useState(false);
+  const courts = pickedCourts.length;
 
   const canLeaveStep1 = form.customer_name.trim().length > 0;
-  const canLeaveStep2 = hours > 0 && Boolean(form.slot_name);
+  const canLeaveStep2 = hours > 0 && courts > 0 && Boolean(form.slot_name);
 
   const goNext = () => {
     if (step === 1 && !canLeaveStep1) return;
@@ -226,8 +232,12 @@ export function BookingWizard({
           <TimeSlotPicker
             date={form.booking_date}
             onDateChange={onDateChange}
-            courts={courts}
-            onCourtsChange={onCourtsChange}
+            pickedCourts={pickedCourts}
+            onToggleCourt={onToggleCourt}
+            onAutoPick={onAutoPick}
+            onClearCourts={onClearCourts}
+            freeCourtIds={freeCourtIds}
+            courtNames={courtNames}
             dayPart={dayPart}
             onDayPartChange={onDayPartChange}
             interval={interval}
@@ -238,7 +248,6 @@ export function BookingWizard({
             bookedSlots={bookedSlots}
             {...(totalCourts !== undefined ? { totalCourts } : {})}
             {...(freeCourtsBySlot !== undefined ? { freeCourtsBySlot } : {})}
-            {...(assignedCourtsLabel ? { assignedCourtsLabel } : {})}
           />
           <div className="space-y-1">
             <Label className="text-xs">Slot rate</Label>
@@ -259,7 +268,7 @@ export function BookingWizard({
               </SelectContent>
             </Select>
           </div>
-          {bookedMinutes > 0 && (
+          {bookedMinutes > 0 && courts > 0 && (
             <p className="frost-soft rounded-lg border px-3 py-2 text-xs text-muted-foreground">
               {rangeLabel(selectedSlots, interval)} · {hoursLabel(hours)} ×{" "}
               {courts} court

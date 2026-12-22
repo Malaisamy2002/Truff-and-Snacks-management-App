@@ -17,6 +17,7 @@
  *   an "On tab" bill is not revenue received.
  */
 
+import { savedCourtText } from "./court-text";
 import {
   hasCustomNumbering,
   nextCustomInvoiceNo,
@@ -493,6 +494,8 @@ type MergeableBooking = {
   total_amount: number;
   discount: number;
   courts?: number;
+  court_ids?: string[] | null;
+  court_labels?: string[] | null;
 };
 type MergeableSaleItem = {
   item_name: string;
@@ -547,12 +550,13 @@ export function buildMergedItems(
       ),
     );
     const qty = hours * courts;
+    const courtText = savedCourtText(b);
     const rate = qty > 0 ? round2(turfGross / qty) : turfGross;
     // A merged line must satisfy qty × rate = total. Qty is court-hours so
     // the stored per-court hourly rate remains meaningful, while the label
     // makes the court multiplier explicit to the customer.
     items.push({
-      item: `Turf · ${b.slot_name} (${b.booking_no}) · ${courts} court${courts === 1 ? "" : "s"}`,
+      item: `Turf · ${b.slot_name} (${b.booking_no}) · ${courts} court${courts === 1 ? "" : "s"}${courtText ? ` (${courtText})` : ""}`,
       qty,
       rate,
       total: round2(qty * rate),

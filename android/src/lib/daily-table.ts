@@ -34,6 +34,7 @@
  *
  * Pure: no React, no storage, no clock.
  */
+import { savedCourtText } from "./court-text";
 import { dayKey } from "./analytics";
 import { isCancelled } from "./bill-state";
 import {
@@ -87,6 +88,8 @@ export type DailyTableRow = {
   /** Customer name / phone shown under the time (empty for snacks). */
   customer?: string;
   phone?: string;
+  /** Courts the booking holds (multi-court venues). */
+  courts?: string;
 };
 
 /** One expense of the day, listed under the table (DESCRIPTION / NOTES / AMOUNT). */
@@ -385,6 +388,7 @@ function computeDayUncached(date: string, ctx: DayCtx): DayParts {
         key: `booking:${b.id}`,
         kind: "cancelled",
         time: slotLabel(b),
+        courts: savedCourtText(b),
         total: kept,
         offer: 0,
         advance: kept,
@@ -420,6 +424,7 @@ function computeDayUncached(date: string, ctx: DayCtx): DayParts {
       key: `booking:${b.id}`,
       kind: "booking",
       time: slotLabel(b),
+      courts: savedCourtText(b),
       total: whole(bookingGrossTotal(b)),
       offer: Math.min(whole(b.discount), whole(subtotal)),
       advance: whole(advance),
@@ -1099,7 +1104,7 @@ export function buildDailyTableText(
   out.push(line(totalCells(table.totals)));
   for (const r of table.rows)
     if (r.customer)
-      out.push(`  ${r.time} - ${r.customer}${r.phone ? ` ${r.phone}` : ""}`);
+      out.push(`  ${r.time}${r.courts ? ` [${r.courts}]` : ""} - ${r.customer}${r.phone ? ` ${r.phone}` : ""}`);
   for (const r of table.rows)
     if (r.notes && r.kind !== "snacks") out.push(`  ${r.time}: ${r.notes}`);
   out.push(`Expenses (${table.expenseList.length}):`);

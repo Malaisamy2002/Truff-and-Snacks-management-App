@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode, useEffect } from "react";
 import { toast } from "sonner";
-import {
+import { Minus,
   Plus,
   Save,
   SlidersHorizontal,
@@ -68,7 +68,7 @@ import {
   type SnackItem,
   type TurfRate,
 } from "@/lib/ops";
-import { courtNamesFor } from "@/lib/courts";
+import { courtNamesFor, keepCourtNames } from "@/lib/courts";
 import { compareBy, useSortState, type SortOption } from "@/lib/sort";
 import { usePersistedState } from "@/lib/ui-prefs";
 import { SectionHeading } from "./SectionHeading";
@@ -300,12 +300,16 @@ function SlotDurationsCard() {
           </div>
           <CourtCountField
             value={durations.total_courts ?? 1}
+            disabled={save.isPending}
             onCommit={(n) =>
-              save.mutate({
-                ...durations,
-                total_courts: n,
-                court_names: courtNamesFor(n, durations.court_names),
-              })
+              save.mutate(
+                {
+                  ...durations,
+                  total_courts: n,
+                  court_names: keepCourtNames(n, durations.court_names),
+                },
+                { onError: (e) => toast.error(e.message) },
+              )
             }
           />
         </div>
@@ -319,7 +323,7 @@ function SlotDurationsCard() {
               index={i}
               value={name}
               onCommit={(v) => {
-                const names = courtNamesFor(
+                const names = keepCourtNames(
                   durations.total_courts ?? 1,
                   durations.court_names,
                 );
@@ -338,34 +342,65 @@ function SlotDurationsCard() {
  * blur / Enter so typing "2" after deleting "1" doesn't become "12" → 10. */
 function CourtCountField({
   value,
+  disabled,
   onCommit,
 }: {
   value: number;
+  disabled?: boolean;
   onCommit: (n: number) => void;
 }) {
   const [v, setV] = useState(String(value));
   useEffect(() => setV(String(value)), [value]);
   const commit = () => {
-    const n = clampCourts(v);
-    setV(String(n));
+    // An empty or zero box keeps the old count instead of saving 1.
+    const typed = Math.round(Number(v));
+    const n = typed >= 1 ? clampCourts(typed) : value;
+    // Show the saved value; it changes only if the save is accepted.
+    setV(String(value));
+    if (n !== value) onCommit(n);
+  };
+  const step = (by: number) => {
+    const n = clampCourts(value + by);
     if (n !== value) onCommit(n);
   };
   return (
-    <Input
-      type="number"
-      inputMode="numeric"
-      min={1}
-      max={MAX_COURTS}
-      className="w-20 text-center"
-      aria-label="Courts available"
-      value={v}
-      onFocus={(e) => e.currentTarget.select()}
-      onChange={(e) => setV(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") e.currentTarget.blur();
-      }}
-    />
+    <div className="flex items-center gap-1">
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        aria-label="Fewer courts"
+        disabled={disabled || value <= 1}
+        onClick={() => step(-1)}
+      >
+        <Minus className="h-4 w-4" />
+      </Button>
+      <Input
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={MAX_COURTS}
+        className="w-16 text-center"
+        aria-label="Courts available"
+        value={v}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => setV(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+        }}
+      />
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        aria-label="More courts"
+        disabled={disabled || value >= MAX_COURTS}
+        onClick={() => step(1)}
+      >
+        <Plus className="h-4 w-4" />
+      </Button>
+    </div>
   );
 }
 

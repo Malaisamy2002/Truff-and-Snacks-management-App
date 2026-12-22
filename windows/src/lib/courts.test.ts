@@ -65,7 +65,7 @@ describe("resolveCourtIds — venue clamp & re-home", () => {
     expect(resolveCourtIds(rows, 2).get("big")).toEqual(["c1", "c2"]);
   });
 
-  it("re-homes stored ids that exceed the venue (c3 gone, only 2 valid left)", () => {
+  it("keeps stored ids that exceed the venue", () => {
     const rows = [
       {
         id: "stored",
@@ -79,8 +79,7 @@ describe("resolveCourtIds — venue clamp & re-home", () => {
       },
     ] as unknown as CourtBooking[];
     const ids = resolveCourtIds(rows, 2).get("stored")!;
-    expect(ids.length).toBe(2);
-    expect(ids.every((c) => c === "c1" || c === "c2")).toBe(true);
+    expect(ids).toEqual(["c1", "c2", "c3"]);
   });
 
   it("keeps valid stored ids untouched, even when another booking was clamped", () => {
@@ -258,13 +257,13 @@ describe("named courts", () => {
     expect(held.get("b")).toEqual(["c2"]);
   });
 
-  it("ignores ids for a court that no longer exists and skips cancelled", () => {
+  it("keeps ids for a removed court and skips cancelled", () => {
     const rows = [
       nb({ id: "a", start: "10 AM", hours: 1, court_ids: ["c5"] }),
       nb({ id: "x", start: "10 AM", hours: 1, status: "Cancelled" }),
     ];
     const held = resolveCourtIds(rows, 2);
-    expect(held.get("a")).toEqual(["c1"]);
+    expect(held.get("a")).toEqual(["c5"]);
     expect(held.has("x")).toBe(false);
   });
 

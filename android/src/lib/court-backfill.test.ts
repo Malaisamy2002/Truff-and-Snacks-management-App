@@ -55,13 +55,13 @@ describe("backfillCourtIds", () => {
     expect(await backfillCourtIds(2)).toBe(0);
   });
 
-  it("re-homes a booking whose court was removed, and skips cancelled ones", async () => {
+  it("never moves a booking off a removed court, and skips cancelled ones", async () => {
     await db.turf_bookings.bulkAdd([
       row("a", "6 PM", { court_ids: ["c3"] }), // venue shrank to 2 courts
       row("x", "6 PM", { status: "Cancelled" }),
     ]);
-    expect(await backfillCourtIds(2)).toBe(1);
-    expect((await db.turf_bookings.get("a"))?.court_ids).toEqual(["c1"]);
+    expect(await backfillCourtIds(2)).toBe(0);
+    expect((await db.turf_bookings.get("a"))?.court_ids).toEqual(["c3"]);
     expect((await db.turf_bookings.get("x"))?.court_ids).toBeUndefined();
   });
 });

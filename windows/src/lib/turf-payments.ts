@@ -5,6 +5,7 @@ import {
   bookingRefundableAdvance,
   isFinancialBooking,
 } from "./dues";
+import { courtColumns } from "./court-text";
 import { formatDMY } from "./biz";
 import { money, rupees } from "./money";
 import { isOnlinePaymentMode } from "./ops";
@@ -420,6 +421,7 @@ export function turfPaymentsSheetRows(
         "Payment stage": l.stage,
         "Split pay": l.split ? "Yes" : "No",
         "Booking type": bp.kind,
+        ...courtColumns(b),
       });
     }
   }

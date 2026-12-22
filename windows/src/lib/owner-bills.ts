@@ -9,6 +9,7 @@
  *    then amounts are computed and the small remaining set is sorted;
  *  - message text is built only when a row's Send button is tapped.
  */
+import { savedCourtText } from "./court-text";
 import { isCancelled } from "./bill-state";
 import { dayKey } from "./analytics";
 import {
@@ -293,8 +294,13 @@ function turfText(b: TurfBooking, ctx: OwnerTextContext): string {
       ? `${clean(b.start_time)}-${clean(b.end_time)}`
       : clean(b.slot_name);
   const courts = b.courts ?? 1;
+  const courtNames = savedCourtText(b);
+  const courtPart = [
+    courts > 1 ? `, ${courts} courts` : "",
+    courtNames ? ` (${courtNames})` : "",
+  ].join("");
   const lines: string[] = [
-    `${formatDMY(b.booking_date)} | ${slot} | ${durationText(b.hours)}${courts > 1 ? `, ${courts} courts` : ""}`,
+    `${formatDMY(b.booking_date)} | ${slot} | ${durationText(b.hours)}${courtPart}`,
     `${clean(b.customer_name)} | ${clean(b.phone) || "-"}`,
     "",
     `Turf: ${rs(turfTotal)}`,

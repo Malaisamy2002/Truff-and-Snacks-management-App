@@ -1,5 +1,5 @@
 import { isCancelled, isLive } from "@/lib/bill-state";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   Bar,
   CartesianGrid,
@@ -54,7 +54,15 @@ import {
   type ReportPdfDoc,
 } from "@/lib/report-pdf";
 import { readPrintSettings } from "@/lib/print";
-import { useExpensesV2, useSnackSales, useTurfBookings } from "@/lib/ops";
+import {
+  useExpensesV2,
+  useSlotDurations,
+  useSnackSales,
+  useTurfBookings,
+} from "@/lib/ops";
+import { courtPerformance, resolveCourtIds } from "@/lib/courts";
+import { courtColumns } from "@/lib/court-text";
+import { CourtPerformanceCard } from "./CourtPerformanceCard";
 import { useCollectBookingPayment } from "@/lib/collect";
 import {
   customerLifetimeStats,
@@ -549,6 +557,32 @@ export function ReportsTab() {
         : turfOccupancy([], () => false, []),
     [reportView, bookings, month, tabEntries],
   );
+  const { data: slotDurations } = useSlotDurations();
+  const totalCourts = Math.max(1, Number(slotDurations?.total_courts ?? 1));
+  const courtNames = slotDurations?.court_names;
+  const heldCourts = useMemo(
+    () => resolveCourtIds(bookings, totalCourts),
+    [bookings, totalCourts],
+  );
+  // Same bookings as the Turf usage figures; empty on a one-court venue.
+  const courtRowsFor = useCallback(
+    (matches: (iso: string) => boolean) =>
+      totalCourts > 1
+        ? courtPerformance(
+            bookings.filter(
+              (b) => matches(b.booking_date) && isFinancialBooking(b),
+            ),
+            heldCourts,
+            totalCourts,
+            courtNames,
+          )
+        : [],
+    [bookings, heldCourts, totalCourts, courtNames],
+  );
+  const courtRows = useMemo(
+    () => courtRowsFor((iso) => monthKey(iso) === month),
+    [courtRowsFor, month],
+  );
   const itemPerf = useMemo(
     () =>
       reportView === "detailed"
@@ -632,6 +666,23 @@ export function ReportsTab() {
       invert: false,
     },
   ];
+
+  const courtSheets = (rows: ReturnType<typeof courtRowsFor>) =>
+    rows.length === 0
+      ? []
+      : [
+          {
+            name: "By court",
+            moneyColumns: ["Turf revenue"],
+            rows: rows.map((r) => ({
+              Court: r.name,
+              Bookings: r.bookings,
+              Hours: r.hours,
+              "Turf revenue": r.revenue,
+              "Share of hours %": r.sharePct,
+            })),
+          },
+        ];
 
   const exportReport = () => {
     const printSettings = readPrintSettings();
@@ -815,6 +866,7 @@ export function ReportsTab() {
             },
           ],
         },
+        ...courtSheets(courtRows),
         {
           name: "Turf usage by weekday",
           rows: occupancy.byWeekday.map((r) => ({
@@ -920,6 +972,7 @@ export function ReportsTab() {
             Phone: b.phone ?? "",
             Slot: b.slot_name,
             Hours: b.hours,
+            ...courtColumns(b),
             "Rate/hr": b.rate_per_hour,
             // A merged booking's revenue is already counted on its Bill, so
             // the amount here is zeroed (matching the same convention the
@@ -1234,6 +1287,7 @@ export function ReportsTab() {
             },
           ],
         },
+        ...courtSheets(courtRowsFor(() => true)),
         {
           name: "Turf usage by weekday",
           rows: occupancyFull.byWeekday.map((r) => ({
@@ -1338,6 +1392,7 @@ export function ReportsTab() {
             Phone: b.phone ?? "",
             Slot: b.slot_name,
             Hours: b.hours,
+            ...courtColumns(b),
             "Rate/hr": b.rate_per_hour,
             Amount: isFinancialBooking(b) ? rupees(b.total_amount) : 0,
             Tax: isFinancialBooking(b)
@@ -1541,6 +1596,23 @@ export function ReportsTab() {
             { cells: ["Busiest hour", occupancy.busiestHour?.label ?? "—"] },
           ],
         },
+        ...(courtRows.length > 0
+          ? [
+              {
+                title: "By court",
+                columns: ["Court", "Bookings", "Hours", "Turf revenue", "Share"],
+                rows: courtRows.map((r) => ({
+                  cells: [
+                    r.name,
+                    String(r.bookings),
+                    r.hours.toFixed(1),
+                    reportPdfMoney(r.revenue, s.currencySymbol),
+                    `${r.sharePct}%`,
+                  ],
+                })),
+              },
+            ]
+          : []),
         {
           title: "Turf usage by weekday",
           columns: ["Weekday", "Bookings", "Hours", "Revenue"],
@@ -1992,6 +2064,9 @@ export function ReportsTab() {
 
             <LayoutSection id="reports.turf-usage">
               <TurfUsageDetailCard occupancy={occupancy} />
+              {courtRows.length > 0 && (
+                <CourtPerformanceCard rows={courtRows} />
+              )}
             </LayoutSection>
 
             <LayoutSection id="reports.top-customers">

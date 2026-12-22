@@ -333,7 +333,12 @@ function planExpenses(ctx: Ctx, table: DailyTable) {
  */
 export function planParts(ctx: Ctx, table: DailyTable): PartPlan[] {
   const plans = table.rows.map((r) =>
-    planRow(ctx, rowCells(r), r.customer, r.phone),
+    planRow(
+      ctx,
+      rowCells(r),
+      [r.customer, r.courts].filter(Boolean).join(" · "),
+      r.phone,
+    ),
   );
   const exp = planExpenses(ctx, table);
   const cashH = cashCardHeight(table);

@@ -189,6 +189,8 @@ export type TurfBookingRow = {
   /** Named courts this booking holds ("c1"…), picked automatically at save.
    * Absent on rows saved before named courts — see resolveCourtIds(). */
   court_ids?: string[] | null;
+  /** Court names as booked, matching `court_ids`; keeps old bills unchanged. */
+  court_labels?: string[] | null;
   snacks: unknown[];
   snacks_total: number;
   turf_amount: number;

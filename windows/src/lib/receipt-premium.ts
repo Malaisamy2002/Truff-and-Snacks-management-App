@@ -991,6 +991,15 @@ function renderCondensed(doc: ReceiptDoc, s: PrintSettings): jsPDF {
         pdf.text(labelLines[j] ?? "", marginX, y);
         y += bodyFont * 0.62;
       }
+      // Court numbers and other line details, wrapped to the full roll width.
+      if (line.sub) {
+        pdf.setFontSize(smallFont);
+        for (const part of pdf.splitTextToSize(line.sub, contentW) as string[]) {
+          pdf.text(part, marginX, y);
+          y += smallFont * 0.62;
+        }
+        pdf.setFontSize(bodyFont);
+      }
     });
     y += 1;
     pdf.setLineDashPattern([1, 0.8], 0);
@@ -1006,18 +1015,27 @@ function renderCondensed(doc: ReceiptDoc, s: PrintSettings): jsPDF {
       pdf.setFontSize(
         bold ? bodyFont * 1.15 : t.small ? bodyFont * 0.8 : bodyFont,
       );
-      const value = fitTextToWidth(pdf, t.value, contentW * 0.48);
-      const valueW = pdf.getTextWidth(value);
-      pdf.text(
-        fitTextToWidth(
-          pdf,
-          t.label.toUpperCase(),
-          Math.max(4, contentW - valueW - 2),
-        ),
-        marginX,
-        y,
-      );
-      pdf.text(value, width - marginX, y, { align: "right" });
+      // Nothing is cut: a row too long for one line puts its value below.
+      const label = t.label.toUpperCase();
+      const oneLine =
+        pdf.getTextWidth(label) + pdf.getTextWidth(t.value) + 2 <= contentW;
+      if (oneLine) {
+        pdf.text(label, marginX, y);
+        pdf.text(t.value, width - marginX, y, { align: "right" });
+      } else {
+        const gap =
+          (bold ? bodyFont * 1.15 : t.small ? bodyFont * 0.8 : bodyFont) * 0.5;
+        const labels = pdf.splitTextToSize(label, contentW) as string[];
+        const values = pdf.splitTextToSize(t.value, contentW) as string[];
+        labels.forEach((part, k) => {
+          if (k) y += gap;
+          pdf.text(part, marginX, y);
+        });
+        for (const part of values) {
+          y += gap;
+          pdf.text(part, width - marginX, y, { align: "right" });
+        }
+      }
       y +=
         (bold ? bodyFont * 1.15 : t.small ? bodyFont * 0.8 : bodyFont) * 0.65;
       if (bold) {
