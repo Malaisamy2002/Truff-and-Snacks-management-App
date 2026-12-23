@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { Copy, Download, Eye, Printer, QrCode, Share2 } from "lucide-react";
+import { Copy, Download, Printer, QrCode, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { copyText, whatsappUrl, type Bill } from "@/lib/biz";
 import {
-  billReceipt,
   billShareText,
   downloadBillPdf,
   printBillPdf,
@@ -16,7 +15,6 @@ import { upiUri } from "@/lib/receipt-upi";
 import { billDue } from "@/lib/dues";
 import { useTabEntries } from "@/lib/tabs";
 import { UpiPayDialog } from "./UpiPayDialog";
-import { usePrintPreview } from "@/lib/use-print-preview";
 import { describeError } from "@/lib/error-capture";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
@@ -44,20 +42,19 @@ export function BillActions({
   // money moved to the running tab), not a hand-written total + tax - paid.
   const { data: tabEntries = [] } = useTabEntries();
   const due = bill ? billDue(bill, tabEntries) : 0;
-  const { openPreview, previewDialog } = usePrintPreview();
 
   return (
     <>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-2">
         <Button
           variant="outline"
-          className="lift h-12"
+          className="lift min-h-12"
           onClick={async () => {
             // downloadBillPdf() shows its own toast on every path it can
             // reach; this catch only guards the same class of pre-toast
             // failure (a bad doc throwing inside PDF generation) that
-            // RecordActionRow's Download button guards against —
-            // otherwise the tap just looks like it did nothing.
+            // RecordActionRow's Download button guards against — otherwise
+            // the tap just looks like it did nothing.
             try {
               await downloadBillPdf(bill, section);
             } catch (e) {
@@ -71,40 +68,21 @@ export function BillActions({
         </Button>
         <Button
           variant="outline"
-          className="lift h-12"
+          className="lift min-h-12"
           aria-label="Print bill"
           title="Print"
           onClick={async () => {
             try {
               await printBillPdf(bill, section);
             } catch (e) {
-              toast.error("Couldn't print", {
-                description: describeError(e),
-              });
+              toast.error("Couldn't print", { description: describeError(e) });
             }
           }}
         >
           <Printer className="size-4" /> Print
         </Button>
         <Button
-          variant="outline"
-          className="lift h-12"
-          aria-label="Preview bill before printing"
-          title="Preview"
-          onClick={() => {
-            try {
-              openPreview(billReceipt(bill), section);
-            } catch (e) {
-              toast.error("Couldn't open preview", {
-                description: describeError(e),
-              });
-            }
-          }}
-        >
-          <Eye className="size-4" /> Preview
-        </Button>
-        <Button
-          className="lift h-12"
+          className="lift min-h-12"
           aria-label="Share on WhatsApp"
           title="Share on WhatsApp"
           disabled={restricted}
@@ -120,13 +98,11 @@ export function BillActions({
               );
               if (res === "fallback")
                 toast.info("PDF downloaded — attach it in WhatsApp");
-              // "cancelled" (Web Share dismissed, or an Android save
-              // failure — which already showed its own error toast)
-              // intentionally shows nothing further here.
+              // "cancelled" (Web Share dismissed, or an Android save failure —
+              // which already showed its own error toast) intentionally shows
+              // nothing further here.
             } catch (e) {
-              toast.error("Couldn't share", {
-                description: describeError(e),
-              });
+              toast.error("Couldn't share", { description: describeError(e) });
             }
           }}
         >
@@ -134,7 +110,7 @@ export function BillActions({
         </Button>
         <Button
           variant="outline"
-          className="lift h-12"
+          className="lift min-h-12"
           aria-label="Copy bill"
           title="Copy"
           disabled={restricted}
@@ -148,7 +124,7 @@ export function BillActions({
         </Button>
         <Button
           variant="outline"
-          className="lift h-12"
+          className="lift min-h-12"
           aria-label="Pay via UPI"
           title="Pay via UPI"
           onClick={() => {
@@ -174,7 +150,6 @@ export function BillActions({
           amount={due}
         />
       )}
-      {previewDialog}
     </>
   );
 }

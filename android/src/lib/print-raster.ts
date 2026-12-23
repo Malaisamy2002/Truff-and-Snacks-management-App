@@ -31,7 +31,7 @@ async function loadPdfJs() {
   // Bundled by Vite as a real asset URL (same origin), so it satisfies the
   // app's `script-src 'self'` CSP and works offline in the installed app.
   pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-    "pdfjs-dist/build/pdf.worker.mjs",
+    "pdfjs-dist/build/pdf.worker.min.mjs",
     import.meta.url,
   ).href;
   return pdfjs;
@@ -71,17 +71,7 @@ async function renderPages(bytes: Uint8Array): Promise<RenderedPage[]> {
       page.cleanup();
     }
   } finally {
-    // Best-effort cleanup only: every page has already been rendered into
-    // `pages` by this point, so a broken `destroy()` (seen in the wild as
-    // "t.destroy is not a function" on some WebView2/pdf.js combinations)
-    // must never be allowed to reject this function and throw away a
-    // render that already succeeded — that's strictly worse than a small
-    // memory-cleanup leak.
-    try {
-      await doc.destroy();
-    } catch {
-      /* ignore — cleanup failure, not a print failure */
-    }
+    await doc.destroy();
   }
   if (!pages.length) throw new Error("The receipt has no pages to print");
   return pages;
@@ -114,13 +104,8 @@ function buildPrintDocument(pages: RenderedPage[], copies: number): string {
 
 /**
  * Rasterises the PDF and opens the OS print dialog for it.
- * Resolves `true` once the print job has been handed to the OS. Rejects
- * with a descriptive `Error` (never just resolves `false`) if the webview
- * refused — this build ships without DevTools enabled (no `devtools`
- * Cargo feature), so a caller printing a raw `console.error` would be
- * throwing the actual reason into a console nobody using the installed
- * app can ever open. Every failure path below carries an actual message
- * so the caller can put it on-screen instead.
+ * Resolves `true` once the print job has been handed to the OS, `false` if
+ * the webview refused — the caller then falls back to opening the saved file.
  */
 export async function printPdfBytesAsImages(
   bytes: Uint8Array,
@@ -132,85 +117,40 @@ export async function printPdfBytesAsImages(
     Math.max(1, Math.min(5, Math.round(copies || 1))),
   );
 
-  return new Promise<boolean>((resolve, reject) => {
+  return new Promise<boolean>((resolve) => {
     const frame = document.createElement("iframe");
     let finished = false;
-    const succeed = () => {
+    const finish = (printed: boolean) => {
       if (finished) return;
       finished = true;
       window.clearTimeout(timeout);
       // Left in the DOM briefly: removing it while the print dialog is still
       // open cancels the job on some Windows drivers.
       window.setTimeout(() => frame.remove(), 1_000);
-      resolve(true);
+      resolve(printed);
     };
-    const fail = (reason: string) => {
-      if (finished) return;
-      finished = true;
-      window.clearTimeout(timeout);
-      window.setTimeout(() => frame.remove(), 1_000);
-      reject(new Error(reason));
-    };
-    const timeout = window.setTimeout(
-      () => fail("Timed out waiting for the Windows print dialog to open."),
-      30_000,
-    );
+    const timeout = window.setTimeout(() => finish(false), 30_000);
     frame.setAttribute("aria-hidden", "true");
-    // WebView2 silently refuses to open the print dialog for an iframe
-    // parked off-canvas (left/top -10000px) — print() just no-ops instead
-    // of throwing. The frame has to stay inside the viewport for the OS
-    // dialog to actually appear; it's kept invisible to the user via
-    // opacity/pointer-events/z-index instead of being moved off-screen.
     frame.style.cssText =
-      "position:fixed;left:0;top:0;width:800px;height:1000px;border:0;opacity:0;pointer-events:none;z-index:-1";
+      "position:fixed;left:-10000px;top:-10000px;width:800px;height:1000px;border:0";
     frame.onload = () => {
       try {
         const win = frame.contentWindow;
-        if (!win)
-          throw new Error("The hidden print frame did not load (no window).");
-        let afterPrintFired = false;
-        win.addEventListener(
-          "afterprint",
-          () => {
-            afterPrintFired = true;
-            succeed();
-          },
-          { once: true },
-        );
+        if (!win) throw new Error("Print frame is unavailable");
+        win.addEventListener("afterprint", () => finish(true), { once: true });
         // Images are inline data URLs, but the layout still needs one frame
         // to settle before the print snapshot is taken.
         window.setTimeout(() => {
           try {
             win.focus();
             win.print();
-            // `print()` not throwing is NOT proof the OS dialog opened —
-            // WebView2 can silently no-op it. Only `afterprint` counts as
-            // success; if it hasn't fired shortly after the call, report
-            // failure so the caller falls back to opening the saved PDF
-            // instead of claiming a print that never happened.
-            // 3s, not a hair-trigger: window.print() blocks the calling
-            // script until the dialog closes on every Chromium-based engine
-            // we've verified, so afterprint is normally already true well
-            // before this fires. The margin exists only in case WebView2
-            // ever shows the dialog asynchronously instead of blocking —
-            // too short here would misreport a still-open dialog as a
-            // failure and pop the saved-PDF fallback open on top of it.
-            window.setTimeout(() => {
-              if (!afterPrintFired)
-                fail(
-                  "The Windows print dialog didn't open (WebView2 silently declined window.print()).",
-                );
-            }, 3_000);
-          } catch (err) {
-            fail(
-              `window.print() threw: ${err instanceof Error ? err.message : String(err)}`,
-            );
+            window.setTimeout(() => finish(true), 500);
+          } catch {
+            finish(false);
           }
         }, 100);
-      } catch (err) {
-        fail(
-          `Couldn't prepare the print frame: ${err instanceof Error ? err.message : String(err)}`,
-        );
+      } catch {
+        finish(false);
       }
     };
     frame.srcdoc = html;

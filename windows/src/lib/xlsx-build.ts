@@ -143,6 +143,16 @@ function styleFlatSheet(
     }
   });
 
+  // Very wide sheets print on one page width, so narrow the long text columns
+  // (they wrap) to keep the printed text as large as possible.
+  const widthOf = (i: number) => ws.getColumn(i + 1).width ?? 12;
+  if (keys.reduce((s, _, i) => s + widthOf(i), 0) > 180) {
+    keys.forEach((_, i) => {
+      if (!moneyIdx.has(i) && !dateIdx.has(i) && widthOf(i) > 28)
+        ws.getColumn(i + 1).width = 28;
+    });
+  }
+
   // Row heights: Excel does not grow rows by itself for a generated file.
   const linesIn = (rowNo: number) =>
     Math.max(
@@ -287,16 +297,43 @@ function styleFlatSheet(
     headerRow,
     footerText: meta.shopName,
   });
-  // Too wide to shrink onto one page legibly: print across pages instead.
-  const totalWidth = keys.reduce(
-    (s, _, i) => s + (ws.getColumn(i + 1).width ?? 12),
-    0,
-  );
-  if (totalWidth > 180) {
-    ws.pageSetup.fitToPage = false;
-    ws.pageSetup.pageOrder = "overThenDown";
-    if (xSplit) ws.pageSetup.printTitlesColumn = xSplit === 2 ? "A:B" : "A:A";
+  paginate(ws, headerRow, rows.length);
+}
+
+/**
+ * Prints every column on one page width and never leaves TOTAL alone on a new
+ * page. Excel ignores manual page breaks under "fit to page", so the scale and
+ * the breaks are worked out here.
+ */
+function paginate(ws: Worksheet, headerRow: number, records: number) {
+  const landscape = ws.pageSetup.orientation === "landscape";
+  // A4 in points, less the margins set by setPrintSetup.
+  const pageW = landscape ? 784 : 538;
+  const pageH = landscape ? 516 : 762;
+  let width = 0;
+  for (let c = 1; c <= ws.columnCount; c++)
+    width += (ws.getColumn(c).width ?? 9) * 5.25 + 4;
+  const scale = Math.max(10, Math.min(100, Math.floor((pageW / width) * 97)));
+  ws.pageSetup.fitToPage = false;
+  ws.pageSetup.scale = scale;
+
+  const room = (pageH * 100 * 0.97) / scale;
+  const heightOf = (r: number) => ws.getRow(r).height ?? 15;
+  const breaks: number[] = [];
+  let used = 0;
+  for (let r = 1; r <= ws.rowCount; r++) {
+    if (used + heightOf(r) > room && r > headerRow + 1) {
+      breaks.push(r - 1);
+      used = heightOf(headerRow); // the header repeats on each page
+    }
+    used += heightOf(r);
   }
+  const lastData = headerRow + records;
+  const last = breaks.at(-1);
+  if (ws.rowCount > lastData && last !== undefined && last > lastData - 3) {
+    breaks[breaks.length - 1] = Math.max(headerRow + 1, lastData - 3);
+  }
+  for (const r of new Set(breaks)) ws.getRow(r).addPageBreak();
 }
 
 /** A one-row table as a two-column "Measure | Value" list. */

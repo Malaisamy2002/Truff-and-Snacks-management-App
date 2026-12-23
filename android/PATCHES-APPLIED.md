@@ -87,6 +87,8 @@ Verification limitation: the sandbox still cannot complete the dependency instal
 - Changed Reports “Mark paid” to use the normal booking collection/payment-ledger path.
 - Booking creation now rolls back a newly created booking if its initial payment ledger write fails instead of silently swallowing the failure.
 - Added regression tests for delayed collections, date-only ageing, missing payment parents, initial-payment parent validation, and recurring-expense transaction rollback.
+- Added `upi://**` to the Android opener capability.
+- Updated Android release CI to run the repository's full `npm run verify` suite.
 - Verification could not be executed in this environment because `npm ci` could not obtain `zod@3.25.76` from the npm registry/cache.
 
 ## 2026-10-03 deep-audit remediation — payment integrity follow-up

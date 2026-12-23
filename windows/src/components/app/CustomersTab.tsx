@@ -3,16 +3,17 @@ import { LayoutSection, LayoutSections } from "./LayoutSection";
 import { CustomerTeamsDirectory } from "./CustomerTeams";
 
 /**
- * Top-level "Customers" tab (Android).
+ * Top-level "Customers" tab (Windows).
  *
- * Previously the customer directory lived inside Settings. This is a thin
+ * Previously the customer directory lived inside Settings, which is where the
+ * original UX plan's "no dedicated top-level Customers tab" gap came from —
+ * it also blocked the Customers-specific two-pane view. This is a thin
  * wrapper: `CustomerDirectoryCard` still holds all the actual list/search/
- * add/merge logic, completely unchanged from when it lived in Settings — no
- * desktop two-pane treatment here, since right-click/two-pane concepts don't
- * apply to a phone-width window (matches the Windows-only scoping used for
- * every other productivity-pass item in this engagement). Wrapped in
+ * add/merge logic, unchanged from when it lived in Settings, other than the
+ * desktop two-pane treatment added directly inside it. Wrapped in
  * `LayoutSections` (matching every other tab) so the one section still
- * participates in Settings → Layout & arrangement.
+ * participates in Settings → Layout & arrangement, even though there's only
+ * one section to arrange today.
  */
 export function CustomersTab() {
   return (

@@ -82,6 +82,7 @@ import { LayoutPart, LayoutParts } from "./LayoutSection";
 import { ConfirmDeleteButton } from "./ConfirmDeleteButton";
 import { RecordActionRow } from "./RecordActionRow";
 import { SortMenu } from "./SortMenu";
+import { usePrintPreview } from "@/lib/use-print-preview";
 
 const PAGE_SIZE = 25;
 
@@ -142,6 +143,7 @@ export function SnackSalesList() {
     () => new Map(bills.map((b) => [b.id, b.invoice_no])),
     [bills],
   );
+  const { openPreview, previewDialog } = usePrintPreview();
 
   const sort = useSortState<SnackSaleSortField>(
     "snack-sales",
@@ -424,7 +426,20 @@ export function SnackSalesList() {
                             noun="snack bill"
                             size="sm"
                           />
-
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            aria-label="Preview snack bill before printing"
+                            title="Preview"
+                            onClick={() =>
+                              openPreview(
+                                snackSaleReceipt(s),
+                                INVOICE_SECTIONS.snacks,
+                              )
+                            }
+                          >
+                            <Eye className="h-4 w-4" />
+                          </Button>
                           <Button
                             size="sm"
                             variant="outline"
@@ -737,6 +752,7 @@ export function SnackSalesList() {
           amount={qrFor.amount}
         />
       )}
+      {previewDialog}
       <MoneyDecisionDialog
         open={voidAsk !== null}
         onOpenChange={(o) => {

@@ -1,80 +1,64 @@
-# UI fixes (Windows)
+# UI fixes (Android)
 
-- Tabs stay mounted (hidden) once visited, so an in-progress sale, booking or expense survives a tab switch (routes/index.tsx).
-- Ctrl+Enter, "/" and the command palette now ignore hidden tabs (lib/visible-query.ts).
-- Command palette: "Collect payment" / "Find customer" focus the search box after the dialog closes, so Radix no longer steals focus back; palette has an accessible title.
-- Turf booking detail pane scrolls instead of running off the viewport.
-- Print preview labels are tied to their controls.
-- Shared with Android: Sell cart rows wrap on phones and use full-size controls; dialog close X and court steppers get a larger hit area; time-slot swipe needs a clearly horizontal gesture; status strip no longer overflows; money fields are text/decimal inputs instead of type=number; small red text meets contrast in dark mode; `dataset["cartBar"]` typing fixed; lint clean.
+- Cart-bar flag is only set while the Sell tab is on screen, so the scroll button no longer floats too high on other tabs (SnacksTab `active` prop, wired in routes/index.tsx).
+- Bottom nav columns follow the number of visible tabs (no left-bunching when tabs are hidden).
+- Back button returns to Home, or to the first visible tab when Home is hidden.
+- Status strip: shorter offline copy on phones and `min-h` instead of a fixed height.
+- Sell cart rows wrap on phones and use full-size controls; dialog close X and court steppers get a larger hit area.
+- Time-slot swipe needs a clearly horizontal gesture and uses a ref for the start point.
+- Money fields are text/decimal inputs instead of type=number; small red text meets contrast in dark mode.
+- `dataset["cartBar"]` typing fixed (tsc clean); lint clean.
 
 ## Round 2
 
-- Global `button { font-size: 16px }` removed (inputs keep it); buttons now inherit their size, so the status-strip backup label and inline text-links match the text around them.
-- `monthLabel` uses a 4-digit year ("Sept 2026") so it no longer reads like a day; the Expenses budget label uses it too.
-- Accordion `Header` is `flex-1`, so Settings chevrons sit at the right edge; section titles are spans (no headings/paragraphs/divs inside the trigger button).
-- Each tab remembers its own scroll position and restores it when shown; a tab never visited opens at the top (routes/index.tsx).
-- Hidden tabs are wrapped in `<Activity>`: state is kept, effects (listeners, resize observers, live queries) pause. Removes the Recharts "width(0)" warning.
-- Status strip and `chrome-solid` are opaque, so scrolled content no longer shows through.
-- Keyboard-shortcuts hint is hidden on touch (coarse pointer) devices.
-- Main column reserves room for the floating scroll button on windows narrower than 1320px so it no longer covers page controls.
-- Year picker no longer shows a dangling "·"; duplicate "Recurring expenses"/"Recent expenses" disclosure labels renamed; command-palette input clears the close button.
+- Root wrapper uses `overflow-x-clip` instead of `overflow-x-hidden`: the latter made it a scroll container, so the header and status strip scrolled away instead of staying sticky.
+- Global `button { font-size: 16px }` removed (inputs keep it); buttons inherit their size.
+- `monthLabel` uses a 4-digit year ("Sept 2026"); the Expenses budget label uses it too.
+- Accordion `Header` is `flex-1` (Settings chevrons at the right edge); section titles are spans, not headings/paragraphs/divs inside the trigger button.
+- Each tab remembers its own scroll position; hidden tabs are wrapped in `<Activity>` (state kept, effects paused).
+- Status strip and bottom nav (`chrome-solid`) are opaque.
+- Keyboard-shortcuts hint hidden on touch devices.
+- Year picker "·" removed; duplicate Expenses disclosure labels renamed; command-palette input clears the close button.
 
-## Round 3
+## Round 3 (shared with Windows)
 
-- Keyboard-shortcuts hint button moved from bottom-left (where it covered "Settings" at 960×600) to the bottom-right gutter, stacked directly above the scroll button (cart-bar offsets kept).
-- Windows Bookings list rows: the second line (date · time · slot · Due ₹…) wraps instead of truncating, and "Due ₹…" never splits mid-amount.
-- Booking detail card: status / payment / merged chips sit in a left-aligned wrapping row, and the action buttons are left-aligned; the text block now takes the row first, so the chips only drop below it when the pane is narrow.
-- Stat labels (`MiniStat`, "Top expense category") wrap instead of truncating ("OUTSTANDING TUR…"); values are bottom-aligned so figures line up across a row.
-- Reports month field: `<input type="month">` replaced with `MonthPicker` (Popover with year stepper + month grid) so it reads "Sept 2026" on every WebView, not "2026-09".
-- Duplicate headings: the Outstanding list disclosure was named "Outstanding" under a page title "Outstanding" and a section "Outstanding balances" → now "Balance list". The desktop two-pane list captions match their mobile disclosure names ("Booking list (n)", "Balance list (n)") instead of repeating the section heading.
-- Recharts "width and height are both fixed numbers": `PopularSnacksCard` nested a `ResponsiveContainer` inside `ChartContainer` (which already provides one); the outer one handed the inner one numeric sizes. Inner container removed.
-- Sidebar no longer slides up ~32px at the bottom of a page: the shell's `md:pb-8` shortened the sticky nav's containing block; `main` already pads its own bottom on md+, so the shell padding is now `md:pb-0`.
-- Already in the previous snapshot (verified, not changed): consistent DD-MM-YYYY on the Turf calendar's selected-day header; moved bookings/bills/sales use a dashed border instead of 60% opacity; "Pending dues" section vs "Due bookings" disclosure; "Bill list" / "Sales list" / "Booking list" disclosure names.
-- Android gets the shared parts: stat-label wrapping, `MonthPicker`, the `PopularSnacksCard` fix, and the "Balance list" rename.
+- Stat labels (`MiniStat`, "Top expense category") wrap instead of truncating; values bottom-aligned.
+- Reports month field uses the new `MonthPicker` ("Sept 2026") instead of `<input type="month">`.
+- Outstanding list disclosure renamed "Balance list" (was a third "Outstanding" on the same screen).
+- `PopularSnacksCard`: removed the nested `ResponsiveContainer` that triggered Recharts' "width and height are both fixed numbers" warning.
 
-## Round 3
+## Round 3 (shared with Windows)
 
-- Keyboard-shortcuts hint button moved from bottom-left (where it covered "Settings" at 960×600) to the bottom-right gutter, stacked directly above the scroll button (cart-bar offsets kept).
-- Windows Bookings list rows: the second line (date · time · slot · Due ₹…) wraps instead of truncating, and "Due ₹…" never splits mid-amount.
-- Booking detail card: status / payment / merged chips sit in a left-aligned wrapping row, and the action buttons are left-aligned; the text block takes the row first, so the chips only drop below it when the pane is narrow.
-- Stat labels (`MiniStat`, "Top expense category") wrap instead of truncating ("OUTSTANDING TUR…"); values are bottom-aligned so figures line up across a row.
-- Reports month field: `<input type="month">` replaced with `MonthPicker` (Popover with year stepper + month grid) so it reads "Sept 2026" on every WebView, not "2026-09".
-- Duplicate headings: the Outstanding list disclosure was "Outstanding" under a page title "Outstanding" and a section "Outstanding balances" → now "Balance list". The desktop two-pane list captions match their mobile disclosure names ("Booking list (n)", "Balance list (n)") instead of repeating the section heading.
-- Recharts "width and height are both fixed numbers": `PopularSnacksCard` nested a `ResponsiveContainer` inside `ChartContainer` (which already provides one); the outer one handed the inner one numeric sizes. Inner container removed.
-- Sidebar no longer slides up ~32px at the bottom of a page: the shell's `md:pb-8` shortened the sticky nav's containing block; `main` already pads its own bottom on md+, so the shell padding is now `md:pb-0`.
-- Already in the previous snapshot (verified, not changed): DD-MM-YYYY on the Turf calendar's selected-day header; moved bookings/bills/sales use a dashed border instead of 60% opacity; "Pending dues" section vs "Due bookings" disclosure; "Bill list" / "Sales list" / "Booking list" disclosure names.
-- Android gets the shared parts: stat-label wrapping, `MonthPicker`, the `PopularSnacksCard` fix, and the "Balance list" rename.
+- Stat labels (`MiniStat`, "Top expense category") wrap instead of truncating; values bottom-aligned.
+- Reports month field uses the new `MonthPicker` ("Sept 2026") instead of `<input type="month">`.
+- Outstanding list disclosure renamed "Balance list" (was a third "Outstanding" on the same screen).
+- `PopularSnacksCard`: removed the nested `ResponsiveContainer` that triggered Recharts' "width and height are both fixed numbers" warning.
 
-## Round 3b — self-audit
+## Round 3b — self-audit (shared with Windows)
 
-- Same truncation as the Bookings list, found in other rows: second lines now wrap (`break-words`) in Bills rows (the "Balance ₹…" amount stays whole and is red like "Due"), Outstanding rows (phone · items · oldest), Expenses rows (description · date), Dashboard collect-now rows, Dues focus, Operational alerts, Top customers, Item performance and the first-run checklist descriptions.
-- Customer rows: tag / "On tab ₹…" badges wrap under the name instead of squeezing the name to "…" in the narrow list pane.
-- Icon-only buttons with no accessible name (missed because they live on tabs not opened): customer-row delete, Settings delete, and the Save buttons for turf rates, snack items and combos.
+- Second-line text wraps instead of truncating in Outstanding, Expenses, Dashboard, Dues focus, Operational alerts, Top customers, Item performance and first-run checklist rows.
+- Customer row badges wrap under the name; unlabeled delete/save icon buttons in Settings and the customer row now have accessible names.
 
-## Round 3c — second self-audit
+## Round 3c (shared with Windows)
 
-- Form labels: most forms are `<Label>Date</Label><Input/>` with no `htmlFor`/`id`, so fields had no accessible name and clicking a label did nothing. `lib/auto-label.ts` (`useAutoLabelAssociation`, mounted once in the shell) now links each unassociated label to the control after it (or the switch/checkbox before it), skipping labels that already have `for`, wrap their control, or whose control is already labelled. Unit tests in `lib/auto-label.test.ts`.
-- Alert dialogs had no max-height, so tall ones (restore preview, archive) ran off a 600px-high window with the buttons unreachable; they now scroll inside the viewport like normal dialogs.
-- Telegram QR dialogs gained a description (Radix "Missing Description" console warning).
-- Windows toasts moved from bottom-right to bottom-centre so they no longer cover the scroll button, shortcuts hint and the docked Sell cart bar's "Generate bill".
-- Bills card header: text block can shrink (`min-w-0`) and the badge column no longer squeezes long customer names in the narrow detail pane.
-- Note: the earlier "syntax-checked" claims for rounds 3/3b used `tsc` with a tsconfig present, which silently skips the files; everything was re-checked with `--ignoreConfig` and is clean.
+- `lib/auto-label.ts` links unassociated `<Label>`s to their controls (same helper + tests as Windows).
+- Alert dialogs scroll within the viewport instead of overflowing; Telegram QR dialogs have descriptions.
 
-## Round 3d — third self-audit
+## Round 3d (shared with Windows)
 
-- Detail pane no longer blanks when you page the list (Bookings, Bills): the selected record is resolved against the whole filtered list, not just the visible page (so a reschedule that re-sorts the row onto another page keeps its pane too).
-- Sell: item tiles show up to two lines of the name (was one truncated line, so "Cold Coffee Lar…" / "Cold Coffee Sma…" looked identical) with the full name as a tooltip; out-of-stock tiles dim only the name/price, so the red "Out of stock" badge keeps full contrast instead of being halved by `opacity-50`. Cart lines and the item picker wrap instead of truncating the price/stock.
-- Home and Reports month-comparison tiles switch to six columns at `xl` (1280) instead of `lg` (1024), where 6 columns made ₹ amounts overflow the tile; values can wrap.
-- One global, zero-specificity `:focus-visible` ring for raw `<button>`/`<a>` rows (list rows, sidebar, status strip) that had no ring classes; components with their own ring utilities are unaffected.
+- Sell item tiles: two-line names + tooltip, out-of-stock badge keeps full contrast, cart/picker lines wrap.
+- Global `:focus-visible` ring for raw buttons/links; Reports comparison tiles use `xl` for six columns.
 
 ## Round 4
 
-**Windows only**
+**Android only — data missing on cold start (important)**
 
-- `SectionHeading` wraps its action row below the title instead of squeezing the title. At 960×600 the "Stock counts" heading was crushed to ~20px next to its three controls ("St / co").
-- Bills and Bookings list rows in the narrow two-pane list wrap the title (`LT-INV-… · Customer`) instead of cutting the customer name to ~80px.
+- `router.tsx` set `staleTime: 60_000` and `refetchOnMount: false`, and the data hooks start from `initialData: () => readCache(…, [])`. When no localStorage copy exists (a table over `CACHE_ROW_LIMIT` rows is never cached, storage cleared/full, first launch after an update) that empty `[]` counted as fresh data, so IndexedDB was never read: Home showed ₹0 and lists were empty until something was edited. With 2,163 bookings / 549 bills seeded, Home showed ₹0 / ₹0; it now shows ₹9,427 / ₹18,87,905.
+- Fix: every `initialData` hook (`ops.ts`, `data.ts`, `expenses.ts`, `day-close.ts`, `tabs.ts`) gets `initialDataUpdatedAt: 0`, so the cached/empty seed is only a first paint that is always verified once; `refetchOnMount` is `true` (refetch only when stale). The 60 s reuse between tab visits is unchanged.
+- Regression test: `lib/initial-data-refetch.test.tsx` (fails on the old code, passes now).
+- Home month-comparison tiles use `xl` for six columns and can wrap values (this Round 3d change had only reached Reports on Android).
 
-**Shared with Android**
+**Shared with Windows**
 
 - **Close day button** (Home → Cash in drawer): the text block took the whole row and squeezed the button to ~51px, so "Close day" spilled out of the blue pill and read "Close d…". The text block is now `min-w-0 flex-1` and the button `shrink-0` (also the "Edit closing" variant).
 - **Slot utilisation heatmap**: the fifth column (Night) sat behind an invisible sideways scroll on phones. The grid now fits 360px with short column names below `sm` (Late / Morn / Aft / Eve / Night). Cell text no longer switches to white on a 50–80 % blue tint (2.1–3.4 : 1); it keeps the normal text colour.

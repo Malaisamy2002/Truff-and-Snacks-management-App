@@ -1,7 +1,7 @@
 import { cva } from "class-variance-authority";
 
 export const buttonVariants = cva(
-  "inline-flex min-w-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-medium cursor-pointer transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 disabled:cursor-not-allowed [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex min-w-0 touch-manipulation items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-medium cursor-pointer transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 disabled:cursor-not-allowed [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -17,16 +17,18 @@ export const buttonVariants = cva(
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-9 px-4 py-2",
-        sm: "h-8 rounded-lg px-3 text-xs",
+        default:
+          "relative h-9 px-4 py-2 after:absolute after:inset-x-0 after:-inset-y-1.5",
+        /** Visually 32px, but an invisible ::after grows the tappable area to
+         * 48px tall (Material's minimum touch target) without changing the
+         * layout. Only vertical, so neighbours in a row don't overlap. */
+        sm: "relative h-8 rounded-lg px-3 text-xs after:absolute after:inset-x-0 after:-inset-y-2",
         lg: "h-10 rounded-xl px-8",
-        icon: "h-9 w-9",
-        /** Mirrors Android's `touch` size so shared-domain components (e.g.
-         * `RecordActionRow.tsx`) that default to `size="touch"` compile and
-         * render sensibly here too. Desktop has no 48dp touch-target
-         * requirement, so this is just square-icon sizing like `icon`
-         * rather than Android's actual 48px bump. */
-        touch: "h-9 w-9",
+        /** 36px visually; ::after extends the hit area to 48x48. */
+        icon: "relative h-9 w-9 after:absolute after:-inset-1.5",
+        /** Android's own Material guidance (and the plan) call for a 48dp
+         * minimum touch target — size-11 (44px) was under that bar. */
+        touch: "size-12 rounded-xl",
       },
     },
     defaultVariants: {

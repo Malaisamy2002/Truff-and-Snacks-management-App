@@ -1,5 +1,11 @@
 # Turf Bookings & Sales Ledger
 
+[![CI](https://github.com/Malaisamy2002/truff-bookings-sales-management-android/actions/workflows/release-android.yml/badge.svg)](https://github.com/Malaisamy2002/truff-bookings-sales-management-android/actions/workflows/release-android.yml)
+[![Release](https://img.shields.io/github/v/release/Malaisamy2002/truff-bookings-sales-management-android)](https://github.com/Malaisamy2002/truff-bookings-sales-management-android/releases/latest)
+[![Platform](https://img.shields.io/badge/platform-Android%20%C2%B7%20Tauri%20v2-green)](https://tauri.app)
+[![Stack](https://img.shields.io/badge/stack-React%2019%20%C2%B7%20Dexie%20%C2%B7%20TanStack-149eca)](https://react.dev)
+[![License](https://img.shields.io/badge/license-proprietary-red)](./APP-PROFESSIONAL-ANALYSIS.md)
+
 A local-first business app for a turf (sports ground) + snacks business in
 India. All data lives on the device (Dexie/IndexedDB); money is whole rupees.
 Windows (Tauri v2) and Android (Tauri mobile) share one React 19 + TanStack
@@ -58,5 +64,3 @@ document numbers are rebuilt from restored rows on every restore.
 - `src/components/app/` — tab UI
 - `docs/` — calculation rules, formula report, verification notes
 - `src-tauri/` — desktop shell (Windows printing, keyring, capabilities)
-
-# Test-android-

@@ -1,6 +1,6 @@
-# Truff R18 Final Fixes — Windows
+# Truff R18 Final Fixes — Android
 
-Applied to the Windows tree after the R18 partial audit.
+Applied to the Android tree after the R18 partial audit.
 
 ## Fixed
 

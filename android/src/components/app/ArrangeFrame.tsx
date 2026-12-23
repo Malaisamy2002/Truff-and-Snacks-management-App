@@ -71,6 +71,9 @@ function ArrangeFrame({
 
   return (
     <div
+      // Native HTML drag events are useful with a mouse but are not reliable
+      // in Android WebView. The large arrow controls below are the touch-safe
+      // arrangement path, so every layout change remains possible by finger.
       draggable
       onDragStart={(e) => {
         e.stopPropagation();
@@ -100,9 +103,9 @@ function ArrangeFrame({
         !visible && "border-muted-foreground/30 bg-muted/25",
       )}
     >
-      <div className="flex items-center gap-1 px-1 pb-1">
+      <div className="flex flex-wrap items-center gap-1 px-1 pb-1">
         <GripVertical
-          className="h-3.5 w-3.5 shrink-0 cursor-grab text-primary/70"
+          className="h-5 w-5 shrink-0 cursor-grab text-primary/70"
           aria-hidden
         />
         <span
@@ -123,18 +126,18 @@ function ArrangeFrame({
           aria-label={`Move ${label} up`}
           disabled={!canMoveUp}
           onClick={() => onMove(-1)}
-          className="shrink-0 rounded p-0.5 text-muted-foreground disabled:opacity-30 hover:text-foreground"
+          className="grid size-12 shrink-0 place-items-center rounded-lg text-muted-foreground disabled:opacity-30 hover:bg-muted hover:text-foreground"
         >
-          <ChevronUp className="h-3.5 w-3.5" />
+          <ChevronUp className="h-5 w-5" />
         </button>
         <button
           type="button"
           aria-label={`Move ${label} down`}
           disabled={!canMoveDown}
           onClick={() => onMove(1)}
-          className="shrink-0 rounded p-0.5 text-muted-foreground disabled:opacity-30 hover:text-foreground"
+          className="grid size-12 shrink-0 place-items-center rounded-lg text-muted-foreground disabled:opacity-30 hover:bg-muted hover:text-foreground"
         >
-          <ChevronDown className="h-3.5 w-3.5" />
+          <ChevronDown className="h-5 w-5" />
         </button>
         {locked ? (
           <Lock
@@ -146,12 +149,12 @@ function ArrangeFrame({
             type="button"
             aria-label={visible ? `Hide ${label}` : `Show ${label}`}
             onClick={onToggle}
-            className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground"
+            className="grid size-12 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             {visible ? (
-              <Eye className="h-3.5 w-3.5" />
+              <Eye className="h-5 w-5" />
             ) : (
-              <EyeOff className="h-3.5 w-3.5" />
+              <EyeOff className="h-5 w-5" />
             )}
           </button>
         )}

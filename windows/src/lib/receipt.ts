@@ -395,14 +395,11 @@ export function buildReceiptPdf(
       contentW * (wide ? 0.24 : 0.35),
       Math.max(7 * scale, widest(itemQtys)),
     );
-    // Reserve exactly what the amount text needs. This used to be capped at
-    // a fixed proportion of contentW (0.34/0.6), but on narrow rolls
-    // (50/58mm) with a larger font scale or a longer currency prefix, the
-    // real amount text could be wider than that proportion — fitToWidth()
-    // then silently chopped digits off the end ("Rs 1,25…") instead of
-    // reserving the space. Only fall back to a smaller width when there
-    // truly isn't room even for the compact (amount-on-its-own-line)
-    // layout below, so normal prices are never clipped.
+    // Reserve the real width needed by the amount text. A proportional cap
+    // looks fine on A4 but clips digits on 50/58 mm rolls when the shop uses
+    // a longer currency prefix or a larger text scale. The compact thermal
+    // layout below can still fall back to a second line when the paper truly
+    // has no room for all four columns.
     const amountColW = Math.min(
       Math.max(contentW - noColW - 6, 12 * scale),
       Math.max(12 * scale, widest(itemAmounts)),
@@ -818,7 +815,7 @@ export function buildReceiptPdf(
             String(i + 1),
             it.label,
             it.qty !== undefined ? String(it.qty) : "",
-            it.amountText ?? pmoney(it.amount ?? 0, s.currencySymbol),
+            it.amountText ?? moneyText(it.amount ?? 0),
           );
           if (it.sub) left(`   ${it.sub}`, wide ? 9 : 7, false);
         });
@@ -970,55 +967,6 @@ export async function downloadReceipt(
   return true;
 }
 
-/**
- * Opens a receipt for a visual layout check without starting a print job.
- * Android WebView cannot reliably open a blob URL in a new tab, so use the
- * native PDF viewer there. The viewer also gives the person a dependable
- * fallback route to Print or Share the generated receipt.
- */
-export async function previewReceipt(
-  doc: ReceiptDoc,
-  s: PrintSettings = readPrintSettings(),
-): Promise<boolean> {
-  const pdf = await buildReceiptPdfWithPhoto(doc, s);
-
-  if (isAndroid()) {
-    const bytes = pdf.output("arraybuffer") as ArrayBuffer;
-    const result = await saveExportFile(
-      new Uint8Array(bytes),
-      `${doc.fileName}.pdf`,
-      "application/pdf",
-      true,
-    );
-    if (result.saved) {
-      toast.success("Preview opened", {
-        description: "The receipt PDF was saved to Downloads.",
-      });
-    } else {
-      toast.error("Couldn't open preview", {
-        description: result.error ?? `${doc.fileName}.pdf`,
-      });
-    }
-    return result.saved;
-  }
-
-  if (isDesktop()) {
-    await printReceipt(doc, s);
-    return true;
-  }
-
-  const url = pdf.output("bloburl") as unknown as string;
-  const preview = window.open(url, "_blank");
-  if (!preview) {
-    toast.error("Couldn't open preview", {
-      description: "Allow pop-ups for the app, then try again.",
-    });
-    return false;
-  }
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  return true;
-}
-
 /** Prints one loaded PDF frame and removes it before the next copy starts. */
 function printPdfFrame(url: string): Promise<boolean> {
   return new Promise((resolve) => {
@@ -1032,20 +980,48 @@ function printPdfFrame(url: string): Promise<boolean> {
       resolve(printed);
     };
     const loadTimeout = window.setTimeout(() => finish(false), 20_000);
+    // A zero-size frame never gets a viewport, so the browser's built-in PDF
+    // viewer (Chromium/WebView2) never actually renders into it — print()
+    // then silently no-ops on an empty document instead of throwing, so a
+    // fixed but genuinely sized frame is required here. It also has to stay
+    // inside the viewport (left/top 0, hidden only via opacity/pointer-
+    // events) rather than parked off-canvas — WebView2 silently refuses to
+    // print an off-canvas frame too.
     frame.style.cssText =
-      "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+      "position:fixed;left:0;top:0;width:800px;height:1000px;border:0;opacity:0;pointer-events:none;z-index:-1";
     frame.onload = () => {
       try {
         const printWindow = frame.contentWindow;
         if (!printWindow) throw new Error("Print frame is unavailable");
-        printWindow.addEventListener("afterprint", () => finish(true), {
-          once: true,
-        });
+        let afterPrintFired = false;
+        printWindow.addEventListener(
+          "afterprint",
+          () => {
+            afterPrintFired = true;
+            finish(true);
+          },
+          { once: true },
+        );
         printWindow.focus();
         printWindow.print();
-        // Some embedded PDF viewers omit afterprint; returning from print()
-        // means the native pipeline has accepted the job.
-        window.setTimeout(() => finish(true), 250);
+        // `print()` returning without throwing is NOT proof the native
+        // dialog opened — WebView2's embedded PDF viewer can silently no-op
+        // it. Some viewers genuinely omit `afterprint` after a real print,
+        // so this can't wait forever, but treating a bare timeout as success
+        // (the old behaviour) is exactly what made every Print button here
+        // look like it did nothing: no dialog AND no error, because the
+        // fallback below never got a chance to run. Report failure instead
+        // so the caller falls back to opening the saved PDF.
+        // 3s, not a hair-trigger: window.print() blocks the calling script
+        // until the dialog closes on every Chromium-based engine we've
+        // verified, so afterprint is normally already true well before this
+        // fires. The margin exists only in case WebView2 ever shows the
+        // dialog asynchronously instead of blocking — too short here would
+        // misreport a still-open dialog as a failure and pop the saved-PDF
+        // fallback open on top of it.
+        window.setTimeout(() => {
+          if (!afterPrintFired) finish(false);
+        }, 3_000);
       } catch {
         finish(false);
       }
@@ -1055,147 +1031,205 @@ function printPdfFrame(url: string): Promise<boolean> {
   });
 }
 
-/**
- * Opens the print dialog with the receipt, honouring the copies setting.
- *
- * Android cannot print a PDF from a hidden WebView iframe: calling
- * `contentWindow.print()` there is a no-op on many Android System WebView
- * versions. Every in-app receipt button reaches this function, so route that
- * platform through Android's own print framework instead (`printPdfFile` →
- * the `android-save` plugin's `PrintManager` command), which opens the system
- * print dialog: printer picker, copies, page range, "Save as PDF", and any
- * Wi-Fi/Bluetooth/cloud print service on the phone.
- *
- * That replaced the previous Android route — save the PDF to Downloads and
- * fire an ACTION_VIEW intent at whatever PDF viewer is installed — which on
- * newer Android often resolved to nothing, so the button appeared dead. That
- * route is kept as the fallback for the rare case where the print dialog
- * itself can't be opened, with the reason surfaced in the toast rather than
- * failing quietly.
- *
- * Unmodified for the desktop build: Tauri's Windows runtime is WebView2
- * (full Chromium/Edge engine), so `contentWindow.print()` on the hidden
- * iframe below opens the same native Windows print dialog it would in any
- * browser — and that dialog lists whatever printer the OS has a driver for,
- * which for most thermal/POS receipt printers on Windows is the normal way
- * they're used (they register as a standard Windows print queue). This is
- * the "no live backend needed" case from windows-app-build-prompt.md §1 —
- * no plugin required. STILL NEEDS VERIFICATION ON REAL HARDWARE — see the
- * "still open" section of the port report; this file was not tested against
- * a physical thermal printer.
- */
+/** Opens the print dialog with one serialized job per requested copy. */
 export async function printReceipt(
   doc: ReceiptDoc,
-  s: PrintSettings = readPrintSettings(),
+  settings: PrintSettings = readPrintSettings(),
   section?: InvoiceSection,
 ) {
+  // "PDF print" / "Chosen printer" are Windows-only. Android always goes
+  // through its own native print dialog, even if the saved settings (e.g.
+  // restored from a Windows backup) say otherwise.
+  const s: PrintSettings =
+    isAndroid() && settings.printMethod !== "system"
+      ? { ...settings, printMethod: "system" }
+      : settings;
   const pdf = await buildReceiptPdfWithPhoto(doc, s);
-
-  if (isAndroid()) {
-    const bytes = new Uint8Array(pdf.output("arraybuffer") as ArrayBuffer);
-    const printResult = await printPdfFile(bytes, `${doc.fileName}.pdf`);
-    if (printResult.printed) {
-      toast.success("Print dialog opened", {
-        description: "Pick your printer, copies and page range there.",
-      });
-      return;
-    }
-
-    // The phone refused to open its print dialog — fall back to the older
-    // route (save the PDF to Downloads and open it in a viewer, whose own
-    // Print action can still reach the printer), and say why.
-    const saveResult = await saveExportFile(
-      bytes,
-      `${doc.fileName}.pdf`,
-      "application/pdf",
-      true,
-    );
-    if (saveResult.saved) {
-      toast.success("Receipt saved and opened instead", {
-        description: `${printResult.error ?? "The print dialog wouldn't open."} Use Print in the PDF viewer.`,
-      });
-    } else {
-      toast.error("Couldn't print the receipt", {
-        description:
-          printResult.error ?? saveResult.error ?? `${doc.fileName}.pdf`,
-      });
-    }
-    return;
-  }
-
   const url = pdf.output("bloburl") as unknown as string;
 
   // Desktop: also drop a copy in the same Invoices/ folder that Download
-  // and Excel exports use, so a printed bill is still on disk afterward —
-  // fire-and-forget, doesn't hold up the print dialog below. Skipped on
+  // and Excel exports use, so a printed bill is still on disk afterward.
+  // Kept as an un-awaited promise (not fire-and-forget void) so the two
+  // branches below that need a real file path — preview and the failed-print
+  // fallback — can await it without holding up the print dialog on the
+  // normal, silent-print path where nobody's waiting on it. Skipped on
   // Android: that $DOCUMENT fs-scope write isn't reliable there (same
   // reasoning as downloadReceipt above), and printing shouldn't silently
   // attempt — and fail — a save the person didn't ask for. Sharing/
   // downloading the receipt already covers "get a copy on Android".
-  if (isDesktop()) {
-    const bytes = pdf.output("arraybuffer") as ArrayBuffer;
-    void saveToInvoicesFolder(
-      new Uint8Array(bytes),
-      `${doc.fileName}.pdf`,
-      section,
-    );
-  }
+  const desktopSave =
+    isDesktop() && !isAndroid()
+      ? saveToInvoicesFolder(
+          new Uint8Array(pdf.output("arraybuffer") as ArrayBuffer),
+          `${doc.fileName}.pdf`,
+          section,
+        ).catch(() => undefined)
+      : undefined;
 
-  // "Preview before print": open the PDF in a normal tab so the person can
-  // check the layout and pick their printer from the browser's own dialog,
-  // instead of jumping straight into a hidden-iframe silent print.
-  if (s.previewBeforePrint && !isDesktop()) {
+  // Falls back to a saved on-disk copy opened via the OS's own PDF handler.
+  // `window.open()` on a `blob:` URL is the browser/PWA behaviour; inside
+  // the Tauri/WebView2 shell it's documented-unreliable (see openExternal's
+  // doc comment in desktop.ts) — and even routing through `openExternal`
+  // itself wouldn't help here, since a `blob:` URL only exists inside this
+  // webview's own memory and can't be handed to an external opener. Opening
+  // the file that was just written to Invoices/ sidesteps both problems.
+  const openSavedOrPreview = async (failureMessage: string) => {
+    const savedPath = await desktopSave;
+    if (savedPath) {
+      try {
+        const { openPath } = await import("@tauri-apps/plugin-opener");
+        await openPath(savedPath);
+        URL.revokeObjectURL(url);
+        return;
+      } catch {
+        /* fall through to window.open below */
+      }
+    }
     const preview = window.open(url, "_blank");
     if (!preview) {
-      toast.error("Couldn't open print preview", {
-        description: "Allow pop-ups for the app, then try again.",
+      toast.error(failureMessage, {
+        description: isDesktop()
+          ? undefined
+          : "Allow pop-ups for the app, then try again.",
       });
       URL.revokeObjectURL(url);
       return;
     }
     window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  };
+
+  // "PDF print": open the PDF so the person can check the layout and print
+  // it from their own PDF viewer, instead of going through a printer dialog
+  // here. This is a deliberate, exclusive choice (see `printMethod` in
+  // print.ts) — it never also tries the printer-dialog path below, so
+  // pressing Print only ever opens the one window the person picked.
+  if (s.printMethod === "pdf") {
+    await openSavedOrPreview("Couldn't open receipt for printing");
+    return;
+  }
+
+  // "Chosen printer (no dialog)": send the already-saved PDF straight to
+  // the printer picked in Print Settings via the OS's silent PrintTo path,
+  // instead of showing any dialog at all. Desktop-only, like the rasterised
+  // print path below — Android keeps using its own native share/print
+  // intents, which already let the person choose a printer there. This is
+  // a deliberate, exclusive choice like "PDF print" above: if it fails,
+  // report why and let the person switch methods themselves rather than
+  // silently falling back to a dialog they didn't ask for.
+  if (s.printMethod === "named-printer") {
+    if (!isDesktop() || isAndroid()) {
+      toast.error("Direct printer selection needs the Windows desktop app", {
+        description: "Switch to PDF print or Default print in Print Settings.",
+      });
+      URL.revokeObjectURL(url);
+      return;
+    }
+    const savedPath = await desktopSave;
+    if (!savedPath) {
+      toast.error("Couldn't save the receipt to print it", {
+        description:
+          "Switch to PDF print or Default print in Print Settings, then try again.",
+      });
+      URL.revokeObjectURL(url);
+      return;
+    }
+    try {
+      const { printFileToPrinter } = await import("./printers");
+      for (
+        let i = 0;
+        i < Math.max(1, Math.min(5, Math.round(s.copies || 1)));
+        i++
+      ) {
+        await printFileToPrinter(savedPath, s.selectedPrinter);
+      }
+    } catch (err) {
+      toast.error("Couldn't print to the chosen printer", {
+        description: `${err instanceof Error ? err.message : String(err)} — switch to PDF print or Default print in Print Settings, or try again.`,
+        duration: 10_000,
+      });
+    }
+    URL.revokeObjectURL(url);
+    return;
+  }
+
+  // Android: hand the PDF to the OS print framework (PrintManager) through
+  // the android-save plugin. The hidden-iframe `window.print()` path below
+  // cannot work in Android's WebView (no embedded PDF viewer, and
+  // `print()` on a frame is a no-op), which is why Print used to do
+  // nothing. The system dialog has its own printer picker and copies
+  // control, so `s.copies` is not applied here. If the native call fails,
+  // fall back to saving into Downloads and opening the file, so Print
+  // never ends up as a dead button.
+  if (isAndroid()) {
+    const bytes = new Uint8Array(pdf.output("arraybuffer") as ArrayBuffer);
+    const result = await printPdfFile(bytes, `${doc.fileName}.pdf`);
+    URL.revokeObjectURL(url);
+    if (result.printed) return;
+    const saved = await saveExportFile(
+      bytes,
+      `${doc.fileName}.pdf`,
+      "application/pdf",
+      true,
+    );
+    toast.error("Couldn't open the Android print dialog", {
+      description: saved.saved
+        ? `${result.error ?? "Unknown error"} — the PDF was saved to Downloads and opened instead.`
+        : (result.error ?? saved.error ?? "Unknown error"),
+      duration: 10_000,
+    });
     return;
   }
 
   const copies = Math.max(1, Math.min(5, Math.round(s.copies || 1)));
   let printed = true;
 
-  // Desktop (Tauri/WebView2): WebView2's built-in PDF viewer refuses a
-  // programmatic print, so the hidden-PDF-iframe route below never reaches a
-  // printer there — it silently fell through to "open the saved PDF", which
-  // is why Print on Windows was opening an external PDF viewer instead of the
-  // printer dialog. Rasterising the pages and printing them as plain HTML
-  // uses the webview's ordinary print pipeline, which does show the real
-  // Windows print dialog. Falls through to the old iframe path below if it
-  // can't run (isAndroid() already returned earlier, so this is real desktop
-  // only).
-  if (isDesktop()) {
+  // Desktop (Tauri/WebView2): WebView2's PDF viewer refuses a programmatic
+  // print, so handing it a PDF directly never reaches a printer there.
+  // Rasterising the pages and printing them as plain HTML uses the
+  // webview's ordinary print pipeline instead, which does show the real
+  // Windows print dialog.
+  if (isDesktop() && !isAndroid()) {
+    // The installed app ships without DevTools (no `devtools` Cargo
+    // feature), so `console.error` here would go to a console nobody can
+    // ever open — the actual reason has to reach the screen instead.
+    let failureReason: string | null = null;
     try {
       printed = await printPdfBytesAsImages(
         new Uint8Array(pdf.output("arraybuffer") as ArrayBuffer),
         copies,
       );
     } catch (err) {
-      console.error(
-        "Raster print failed, falling back to legacy print path:",
-        err,
-      );
       printed = false;
+      failureReason = err instanceof Error ? err.message : String(err);
     }
-    if (printed) {
-      URL.revokeObjectURL(url);
-      return;
+    // Deliberately no PDF-window fallback here: the person picked "Default
+    // print" (see printMethod), so silently popping a second PDF window
+    // when the printer dialog fails is exactly the confusing double-window
+    // behaviour this setting exists to avoid. Report the failure once and
+    // let them switch to "PDF print" themselves if they'd rather do that.
+    URL.revokeObjectURL(url);
+    if (!printed) {
+      toast.error("Couldn't open the Windows print dialog", {
+        description: failureReason
+          ? `${failureReason} — switch to PDF print in Print Settings, or try again.`
+          : "Switch to PDF print in Print Settings, then try again.",
+        duration: 10_000,
+      });
     }
+    return;
   }
 
+  // Browser/PWA (not the desktop shell): the hidden-iframe print path works
+  // fine there, so it stays as the "Default print" path on that platform.
   for (let i = 0; i < copies; i++) {
     printed = await printPdfFrame(url);
     if (!printed) break;
   }
   if (!printed) {
-    const preview = window.open(url, "_blank");
-    if (!preview) toast.error("Couldn't open receipt for printing");
-    else window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    toast.error("Couldn't open the printer dialog", {
+      description: "Switch to PDF print in Print Settings, then try again.",
+    });
+    URL.revokeObjectURL(url);
     return;
   }
   URL.revokeObjectURL(url);

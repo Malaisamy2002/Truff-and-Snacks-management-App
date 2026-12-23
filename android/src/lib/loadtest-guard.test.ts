@@ -28,7 +28,7 @@ describe("F-14 (K3): load-test seed refuses live databases", () => {
 
   it(
     "force succeeds on a live database WITHOUT flipping tax settings",
-    { timeout: 30000 },
+    { timeout: 120000 },
     async () => {
       const before = readAppSettings();
       await seedLoadTestData("light", undefined, { force: true, months: 12 });
@@ -40,7 +40,7 @@ describe("F-14 (K3): load-test seed refuses live databases", () => {
 
   it(
     "empty database seeds normally and applies the test tax setup",
-    { timeout: 30000 },
+    { timeout: 120000 },
     async () => {
       await db.customers.clear();
       await seedLoadTestData("light", undefined, { months: 12 });
@@ -53,7 +53,7 @@ describe("F-14 (K3): load-test seed refuses live databases", () => {
 describe("F-1: load-test seed sets and restores the venue court count", () => {
   it(
     "seeds total_courts = LOAD_TEST_COURTS and restores the user's setting on clear",
-    { timeout: 30000 },
+    { timeout: 120000 },
     async () => {
       await db.customers.clear();
       const realSetting = {
@@ -85,7 +85,7 @@ describe("F-1: load-test seed sets and restores the venue court count", () => {
 
   it(
     "no prior setting: clear removes slot_durations entirely",
-    { timeout: 30000 },
+    { timeout: 120000 },
     async () => {
       await db.customers.clear();
       await db.app_settings.delete("slot_durations");

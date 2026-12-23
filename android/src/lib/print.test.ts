@@ -5,7 +5,6 @@ import {
   DENSITY_OPTIONS,
   LINE_SPACING_OPTIONS,
   PAPER_TYPES,
-  PRINT_METHOD_OPTIONS,
   PRINTER_PRESETS,
   isRollPaper,
   normalizePrintSettings,
@@ -165,14 +164,15 @@ describe("DEFAULT_PRINT_SETTINGS — sane out-of-the-box scale", () => {
   });
 });
 
-describe("normalizePrintSettings()", () => {
-  it("repairs malformed persisted values before the Settings controls use them", () => {
+describe("normalizePrintSettings() — Settings always receives safe persisted values", () => {
+  it("repairs malformed or obsolete saved data instead of passing it into Settings controls", () => {
     const settings = normalizePrintSettings({
-      paper: "unknown",
+      paper: "not-real",
       copies: 99,
-      customWidthMm: 10,
-      density: "invalid",
-      lineSpacing: "invalid",
+      customWidthMm: 3,
+      density: "neon",
+      lineSpacing: "huge",
+      logo: { dataUrl: "bad", width: 0, height: 0 },
     });
 
     expect(settings.paper).toBe("80mm");
@@ -180,6 +180,7 @@ describe("normalizePrintSettings()", () => {
     expect(settings.customWidthMm).toBe(50);
     expect(settings.density).toBe("normal");
     expect(settings.lineSpacing).toBe("normal");
+    expect(settings.logo).toEqual(DEFAULT_PRINT_SETTINGS.logo);
   });
 
   it("keeps the A4 letterhead clearance inside its safe range", () => {
@@ -189,40 +190,5 @@ describe("normalizePrintSettings()", () => {
     expect(normalizePrintSettings({ a4ContentTopMm: 500 }).a4ContentTopMm).toBe(
       140,
     );
-  });
-
-  it("exposes a named-printer print method alongside system and pdf", () => {
-    expect(PRINT_METHOD_OPTIONS.map((o) => o.id)).toEqual([
-      "system",
-      "pdf",
-      "named-printer",
-    ]);
-  });
-
-  it("accepts named-printer as a valid printMethod and keeps the chosen printer", () => {
-    const settings = normalizePrintSettings({
-      printMethod: "named-printer",
-      selectedPrinter: "Office HP LaserJet",
-    });
-    expect(settings.printMethod).toBe("named-printer");
-    expect(settings.selectedPrinter).toBe("Office HP LaserJet");
-  });
-
-  it("falls back to an empty selected printer for malformed values", () => {
-    expect(
-      normalizePrintSettings({ selectedPrinter: 42 }).selectedPrinter,
-    ).toBe("");
-    expect(normalizePrintSettings({}).selectedPrinter).toBe(
-      DEFAULT_PRINT_SETTINGS.selectedPrinter,
-    );
-  });
-
-  it("rejects an unknown printMethod and keeps the previewBeforePrint migration working", () => {
-    expect(normalizePrintSettings({ printMethod: "bogus" }).printMethod).toBe(
-      DEFAULT_PRINT_SETTINGS.printMethod,
-    );
-    expect(
-      normalizePrintSettings({ previewBeforePrint: true }).printMethod,
-    ).toBe("pdf");
   });
 });

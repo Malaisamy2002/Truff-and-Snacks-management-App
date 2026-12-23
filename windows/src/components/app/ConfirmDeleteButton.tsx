@@ -41,7 +41,7 @@ export function ConfirmDeleteButton({
   description: ReactNode;
   onConfirm: () => void;
   ariaLabel: string;
-  size?: "icon" | "sm" | "default" | "touch";
+  size?: "icon" | "sm" | "default";
   className?: string;
   iconClassName?: string;
   disabled?: boolean;

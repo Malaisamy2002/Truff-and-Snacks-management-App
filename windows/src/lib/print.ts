@@ -63,6 +63,17 @@ export const LINE_SPACING_OPTIONS = [
 ] as const;
 export type LineSpacingId = (typeof LINE_SPACING_OPTIONS)[number]["id"];
 
+/** The print paths the Print button can take — see `printMethod` below. */
+export const PRINT_METHOD_OPTIONS = [
+  { id: "system", label: "Default print (printer dialog)" },
+  { id: "pdf", label: "PDF print (open as PDF)" },
+  {
+    id: "named-printer",
+    label: "Chosen printer (no dialog)",
+  },
+] as const;
+export type PrintMethod = (typeof PRINT_METHOD_OPTIONS)[number]["id"];
+
 /** Ready-made setting bundles for common printer hardware, so the person
  * doesn't have to work out width/density/spacing by hand. Applied on top of
  * (merged with) whatever is already saved. */
@@ -93,7 +104,7 @@ export const PRINTER_PRESETS: {
   },
   {
     id: "escpos-80",
-    label: "ESC/POS auto-cutter (Epson/Star, 80 mm)",
+    label: "Epson/Star-style auto-cutter — 80 mm",
     settings: {
       paper: "80mm",
       density: "dark",
@@ -103,7 +114,7 @@ export const PRINTER_PRESETS: {
   },
   {
     id: "mobile-58",
-    label: "Portable Bluetooth printer — 58 mm",
+    label: "Portable Bluetooth printer — 58 mm (via its Windows driver)",
     settings: {
       paper: "58mm",
       density: "dark",
@@ -184,9 +195,19 @@ export type PrintSettings = {
   /** Extra blank feed (mm) left at the bottom of roll-paper receipts, so an
    * auto-cutter doesn't slice through the last line. Ignored for sheets. */
   cutFeedMm: number;
-  /** Open the receipt in a normal browser tab instead of sending it straight
-   * to the print dialog — lets the person double-check layout first. */
-  previewBeforePrint: boolean;
+  /** Which print path the Print button uses — the person picks exactly one,
+   * so pressing Print never juggles two different windows at once.
+   * "system" sends the receipt straight to the real printer dialog (the
+   * rasterised-image print path on desktop, or the OS/browser print sheet
+   * elsewhere). "pdf" skips the printer dialog entirely and opens the
+   * receipt as a PDF instead, so the person can print it from their own PDF
+   * viewer (or just save/share it). */
+  printMethod: PrintMethod;
+  /** Name of the Windows printer to send jobs to when `printMethod` is
+   * `"named-printer"`, exactly as reported by `listAvailablePrinters()`
+   * (see `printers.ts`). Blank = none chosen yet — that print method then
+   * fails with a clear "choose one" message rather than guessing. */
+  selectedPrinter: string;
   /** "classic" = the original plain ruled-line layout.
    * "premium" = the boxed/colored letterhead-style layout (navy+gold A4,
    * compact A5, boxed color/B&W thermal receipts, condensed 58mm POS slip)
@@ -207,7 +228,7 @@ export type PrintSettings = {
    * opens with it filled in. Off = payer types the amount themselves. */
   upiPrefillAmount: boolean;
   /** Which UPI app chips to show under the QR (editable — the shop picks
-   * whichever apps their customers actually use). Defaults to Google Pay +
+   * whichever apps their customers actually use). Defaults to GPay +
    * PhonePe; empty/corrupted settings fall back to the same default. */
   upiApps: UpiAppId[];
   /** Color scheme for the premium 80mm layout only — real thermal rolls are
@@ -252,7 +273,8 @@ export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
   density: "normal",
   lineSpacing: "normal",
   cutFeedMm: 0,
-  previewBeforePrint: false,
+  printMethod: "system",
+  selectedPrinter: "",
   templateStyle: "premium",
   upiId: "",
   upiPayeeName: "",
@@ -267,13 +289,10 @@ const PREMIUM_DEFAULT_MIGRATION_KEY = "ks:premium-template-default-v1";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-
 const savedString = (value: unknown, fallback: string) =>
   typeof value === "string" ? value : fallback;
-
 const savedBoolean = (value: unknown, fallback: boolean) =>
   typeof value === "boolean" ? value : fallback;
-
 const savedNumber = (
   value: unknown,
   fallback: number,
@@ -285,7 +304,6 @@ const savedNumber = (
     ? Math.max(min, Math.min(max, number))
     : fallback;
 };
-
 const savedImage = (value: unknown, fallback: StoredImage): StoredImage => {
   if (value === null) return null;
   if (!isRecord(value)) return fallback;
@@ -305,7 +323,7 @@ const savedImage = (value: unknown, fallback: StoredImage): StoredImage => {
   return { dataUrl, width, height };
 };
 
-/** Keeps every printer setting in the range and shape its controls expect. */
+/** Keeps persisted printer values valid for every Settings control and PDF layout. */
 export function normalizePrintSettings(value: unknown): PrintSettings {
   const saved = isRecord(value) ? value : {};
   const paper = PAPER_TYPES.some((item) => item.id === saved["paper"])
@@ -327,6 +345,16 @@ export function normalizePrintSettings(value: unknown): PrintSettings {
     saved["thermalColorMode"] === "color" || saved["thermalColorMode"] === "bw"
       ? (saved["thermalColorMode"] as PrintSettings["thermalColorMode"])
       : DEFAULT_PRINT_SETTINGS.thermalColorMode;
+  // Migrates the old `previewBeforePrint` boolean (pre-toggle installs) to
+  // the new two-way `printMethod` choice: an existing "on" preview setting
+  // becomes explicit "pdf", anything else keeps the printer-dialog default.
+  const printMethod = PRINT_METHOD_OPTIONS.some(
+    (item) => item.id === saved["printMethod"],
+  )
+    ? (saved["printMethod"] as PrintMethod)
+    : saved["previewBeforePrint"] === true
+      ? "pdf"
+      : DEFAULT_PRINT_SETTINGS.printMethod;
   const savedUpiApps = Array.isArray(saved["upiApps"])
     ? (saved["upiApps"] as unknown[]).filter((v): v is UpiAppId =>
         UPI_APP_IDS.includes(v as UpiAppId),
@@ -335,7 +363,6 @@ export function normalizePrintSettings(value: unknown): PrintSettings {
   const upiApps = savedUpiApps.length
     ? savedUpiApps
     : DEFAULT_PRINT_SETTINGS.upiApps;
-
   return {
     paper,
     customWidthMm: savedNumber(
@@ -417,10 +444,11 @@ export function normalizePrintSettings(value: unknown): PrintSettings {
       0,
       40,
     ),
-    previewBeforePrint: savedBoolean(
-      saved["previewBeforePrint"],
-      DEFAULT_PRINT_SETTINGS.previewBeforePrint,
-    ),
+    printMethod,
+    selectedPrinter: savedString(
+      saved["selectedPrinter"],
+      DEFAULT_PRINT_SETTINGS.selectedPrinter,
+    ).slice(0, 200),
     templateStyle,
     upiId: savedString(saved["upiId"], DEFAULT_PRINT_SETTINGS.upiId).slice(
       0,

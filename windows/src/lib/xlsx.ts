@@ -19,6 +19,7 @@ import {
 } from "./xlsx-build";
 import { injectCharts } from "./xlsx-charts";
 import { withSummary } from "./summary-rows";
+import { rawSheets } from "./raw-sheets";
 import { readPrintSettings } from "./print";
 
 export type { SheetRow, SheetSpec, ExportMeta } from "./xlsx-build";
@@ -66,13 +67,27 @@ export async function exportWorkbook(
   meta?: ExportMeta,
 ): Promise<boolean> {
   const { default: ExcelJSRuntime } = await import("exceljs");
-  const wb = new ExcelJSRuntime.Workbook();
   const info = meta ?? defaultMeta();
-  fillWorkbook(wb, withSummary(sheets, info), info);
+  const build = async (extra: SheetSpec[]) => {
+    const wb = new ExcelJSRuntime.Workbook();
+    fillWorkbook(wb, [...withSummary(sheets, info), ...extra], info);
+    const bytes = (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+    return { wb, bytes };
+  };
   const name = `${filename}-${dayKey(new Date())}.xlsx`;
   let buffer: ArrayBuffer | Uint8Array;
   try {
-    buffer = (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+    let made;
+    try {
+      made = await build(await rawSheets(sheets));
+    } catch (rawErr) {
+      // Raw data must never cost the owner the export (e.g. low memory).
+      console.warn("Raw data tabs skipped:", rawErr);
+      made = await build([]);
+      toast.warning("Saved without the Raw data tabs");
+    }
+    const { wb, bytes } = made;
+    buffer = bytes;
     // Native charts are zipped in afterwards (ExcelJS can't draw them). A
     // chart failure must never cost the owner the export — keep the plain file.
     try {

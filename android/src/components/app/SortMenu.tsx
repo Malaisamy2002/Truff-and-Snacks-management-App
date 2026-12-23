@@ -55,7 +55,9 @@ export function SortMenu<T extends string>({
   return (
     <div className={`flex flex-wrap items-center gap-1.5 ${className ?? ""}`}>
       <Select value={field} onValueChange={(v) => onFieldChange(v as T)}>
-        <SelectTrigger className="h-8 w-[9.5rem]" aria-label="Sort by">
+        {/* Matches the adjacent size="touch" buttons' height (48px) so the
+         * row doesn't visibly mismatch now that touch targets are 48dp. */}
+        <SelectTrigger className="h-12 w-[9.5rem]" aria-label="Sort by">
           <SelectValue placeholder="Sort by" />
         </SelectTrigger>
         <SelectContent>
@@ -67,9 +69,9 @@ export function SortMenu<T extends string>({
         </SelectContent>
       </Select>
       <Button
-        size="icon"
+        size="touch"
         variant="outline"
-        className="h-8 w-8 shrink-0"
+        className="shrink-0"
         onClick={onToggleDir}
         aria-label={dir === "asc" ? "Sort ascending" : "Sort descending"}
         title={dir === "asc" ? "Ascending" : "Descending"}
@@ -84,9 +86,9 @@ export function SortMenu<T extends string>({
         <Popover>
           <PopoverTrigger asChild>
             <Button
-              size="icon"
+              size="touch"
               variant={selectedDate ? "default" : "outline"}
-              className="h-8 w-8 shrink-0"
+              className="shrink-0"
               aria-label="Pick a date"
               title={
                 selectedDate

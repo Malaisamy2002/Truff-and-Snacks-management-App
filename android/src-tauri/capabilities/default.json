@@ -29,13 +29,10 @@
       "identifier": "fs:scope",
       "allow": [
         {
-          "path": "$DOCUMENT/**"
+          "path": "$DOCUMENT/TurfApp/**"
         },
         {
           "path": "$DOWNLOAD/**"
-        },
-        {
-          "path": "$DESKTOP/**"
         }
       ]
     },
@@ -47,17 +44,12 @@
         { "url": "https://api.whatsapp.com/**" },
         { "url": "tel:*" },
         { "url": "sms:*" },
-        { "url": "mailto:*" }
-      ]
-    },
-    "opener:allow-reveal-item-in-dir",
-    {
-      "identifier": "opener:allow-open-path",
-      "allow": [
+        { "url": "mailto:*" },
         {
-          "path": "$DOCUMENT/**"
+          "url": "upi://**"
         }
       ]
-    }
+    },
+    "opener:allow-reveal-item-in-dir"
   ]
 }
