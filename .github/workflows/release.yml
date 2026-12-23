@@ -1,0 +1,456 @@
+name: Check and release
+
+# Runs on app changes pushed to main, or by hand. Checks both apps, builds them, then publishes one release.
+# Nothing is published or deleted unless every earlier job passes.
+on:
+  push:
+    branches: [main]
+    paths: ["windows/**", "android/**", ".github/workflows/release.yml"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version such as 0.3.0 (blank = automatic)"
+        required: false
+        type: string
+      delete_old:
+        description: "Permanently delete all older releases and their tags"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CI: "true"
+  NODE_VERSION: "22"
+  TZ: "Asia/Kolkata"
+  MAX_INSTALLER_MB: "10"
+  MAX_APK_MB: "75"
+
+jobs:
+  version:
+    name: Choose version
+    runs-on: ubuntu-24.04
+    outputs:
+      v: ${{ steps.v.outputs.v }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      INPUT: ${{ inputs.version }}
+    steps:
+      - id: v
+        run: |
+          V="${INPUT:-0.2.$GITHUB_RUN_NUMBER}"
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Use X.Y.Z"; exit 1; }
+          if gh release view "v$V" >/dev/null 2>&1; then echo "::error::v$V already exists"; exit 1; fi
+          echo "v=$V" >> "$GITHUB_OUTPUT"
+
+  web:
+    needs: version
+    name: Web checks (${{ matrix.app }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [windows, android]
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck:all
+      - run: npm run lint
+      - run: npm test
+      - run: npm run verify:math && npm run verify:sections
+      - run: npm run verify:loadtest:light && npm run verify:loadtest:medium
+      - run: npm run build
+
+  rust:
+    needs: version
+    name: Rust check (${{ matrix.app }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [windows, android]
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}/src-tauri
+    steps:
+      - uses: actions/checkout@v6
+      - name: Linux libraries for Tauri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libssl-dev libdbus-1-dev libsecret-1-dev \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Placeholder frontend
+        run: |
+          mkdir -p ../.output/public
+          echo '<!doctype html>' > ../.output/public/index.html
+      - run: cargo check --locked --all-targets
+      - run: cargo test --locked
+
+  build-windows:
+    name: Build Windows installer
+    needs: [version, web, rust]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set the release version
+        env:
+          VERSION: ${{ needs.version.outputs.v }}
+        run: |
+          sed -i -E "0,/\"version\": \"[^\"]*\"/s//\"version\": \"$VERSION\"/" src-tauri/tauri.conf.json
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows/src-tauri
+
+      - name: Install dependencies (exact lockfile)
+        run: npm ci --no-audit --no-fund
+
+      # The custom icon must be a real multi-size .ico, otherwise Windows falls
+      # back to a generic icon.
+      - name: Verify custom Windows icon
+        run: |
+          python -c "
+          import struct,sys
+          d=open('src-tauri/icons/icon.ico','rb').read()
+          n=struct.unpack('<H',d[4:6])[0]
+          sizes=[(d[6+16*i] or 256) for i in range(n)]
+          print('icon.ico sizes:',sizes)
+          sys.exit(0 if 256 in sizes and 32 in sizes and 16 in sizes else 1)
+          "
+
+      # Rebuild the app crate (not its dependencies) so the exe icon resource is
+      # always re-embedded, even when rust-cache restored an older build.
+      - name: Force icon re-embed
+        run: cargo clean --release -p turf-ledger --manifest-path src-tauri/Cargo.toml
+
+      # tauri.conf.json: targets ["nsis"], beforeBuildCommand "npm run build".
+      - name: Build NSIS installer
+        run: npx tauri build
+
+      - name: Collect installer and checksums
+        run: |
+          set -euo pipefail
+          VERSION=$(jq -r .version src-tauri/tauri.conf.json)
+          mkdir -p dist
+          EXE=$(find src-tauri/target/release/bundle/nsis -name '*-setup.exe' | head -n1)
+          test -n "$EXE"
+          # Non-tag builds carry the short commit id so each build is identifiable.
+          SUFFIX=""; [ "${GITHUB_REF_TYPE}" = "tag" ] || SUFFIX="-${GITHUB_SHA::7}"
+          cp "$EXE" "dist/truff-windows-v${VERSION}${SUFFIX}-setup.exe"
+          cd dist
+          ls -l
+          sha256sum *.exe > SHA256SUMS.txt
+
+      - name: Installer size report and gate
+        run: |
+          set -uo pipefail
+          APP=$(find src-tauri/target/release -maxdepth 1 -name '*.exe' | head -n1)
+          fail=0
+          { echo "### Windows sizes (limit ${MAX_INSTALLER_MB} MB installer)"; echo; echo "| file | MB |"; echo "|---|---|"; } >> "$GITHUB_STEP_SUMMARY"
+          for f in "$APP" dist/*.exe; do
+            bytes=$(stat -c%s "$f")
+            mb=$(awk -v b="$bytes" 'BEGIN{printf "%.2f", b/1048576}')
+            echo "$(basename "$f"): ${mb} MB"
+            echo "| $(basename "$f") | ${mb} |" >> "$GITHUB_STEP_SUMMARY"
+          done
+          bytes=$(stat -c%s dist/*.exe)
+          if [ "$bytes" -gt $((MAX_INSTALLER_MB * 1048576)) ]; then
+            echo "::error::Installer is $((bytes / 1048576)) MB, above the ${MAX_INSTALLER_MB} MB limit. Check webviewInstallMode in tauri.conf.json (offlineInstaller embeds ~180 MB)."
+            fail=1
+          fi
+          exit $fail
+
+      - uses: actions/upload-artifact@v7
+        if: always() && hashFiles('windows/dist/*') != ''
+        with:
+          name: windows-installer
+          path: windows/dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+  # ---------------------------------------------------------------------------
+  # 4. Publish (runs only if EVERYTHING above succeeded)
+  build-android:
+    name: Build Android APK
+    needs: [version, web, rust]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: android
+    env:
+      NDK_VERSION: "27.2.12479018"
+      # "true" when the signing secrets are configured. Otherwise the release
+      # APKs are signed with a temporary CI key (installable, not updatable).
+      HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set the release version
+        env:
+          VERSION: ${{ needs.version.outputs.v }}
+        run: |
+          sed -i -E "0,/\"version\": \"[^\"]*\"/s//\"version\": \"$VERSION\"/" src-tauri/tauri.conf.json
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: android/package-lock.json
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # The NDK is ~1 GB: cache it so it is not downloaded on every run.
+      - name: Cache Android NDK
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/lib/android/sdk/ndk/${{ env.NDK_VERSION }}
+          key: android-ndk-${{ env.NDK_VERSION }}
+
+      # ubuntu-latest already ships the Android SDK (ANDROID_HOME) and
+      # sdkmanager. android-actions/setup-android tries to re-install "tools"
+      # on top of it and fails, so use the preinstalled SDK directly.
+      - name: Prepare Android SDK and NDK
+        run: |
+          set -euo pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKM=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n1)
+          echo "Using $SDKM"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "ndk;${NDK_VERSION}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: android/src-tauri
+
+      - name: Install dependencies (exact lockfile)
+        run: npm ci --no-audit --no-fund
+
+      # Caches Gradle dependencies and wrapper between runs (saves each build
+      # re-downloading them). Write access to the cache only on main/tags.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
+
+      # Android only accepts an APK as an update if its versionCode is higher
+      # than the installed one. Tauri derives it from "version" (0.1.0 -> 1000),
+      # so every build had the same code. Use the CI run number instead
+      # (always increasing; starts above the old fixed 1000).
+      - name: Set Android versionCode from the run number
+        run: |
+          set -euo pipefail
+          CODE=$((100000 + GITHUB_RUN_NUMBER))
+          jq --argjson c "$CODE" '.bundle.android.versionCode = $c' src-tauri/tauri.conf.json > /tmp/tauri.conf.json
+          mv /tmp/tauri.conf.json src-tauri/tauri.conf.json
+          echo "versionCode = $CODE"
+
+      - name: Generate the Android project
+        run: npx tauri android init --ci
+
+      # `tauri android init` ignores src-tauri/icons/android and ships the
+      # default launcher icons; `tauri icon` only writes into gen/ when it
+      # already exists. gen/ is regenerated in CI, so copy the committed
+      # custom icon set into the generated project.
+      - name: Apply custom launcher icons
+        run: |
+          set -euo pipefail
+          SRC=src-tauri/icons/android
+          RES=src-tauri/gen/android/app/src/main/res
+          test -d "$SRC" || { echo "::error::$SRC is missing"; exit 1; }
+          test -d "$RES" || { echo "::error::$RES was not generated"; exit 1; }
+          # A template .webp next to our .png would be a duplicate resource.
+          rm -f "$RES"/mipmap-*/ic_launcher*.webp
+          cp -rf "$SRC"/. "$RES"/
+          # Verify every custom icon landed byte-for-byte.
+          fail=0
+          while IFS= read -r -d '' f; do
+            rel="${f#"$SRC"/}"
+            cmp -s "$f" "$RES/$rel" || { echo "::error::icon not applied: $rel"; fail=1; }
+          done < <(find "$SRC" -type f -print0)
+          [ "$fail" -eq 0 ] || exit 1
+          grep -q "@mipmap/ic_launcher" src-tauri/gen/android/app/src/main/AndroidManifest.xml \
+            || echo "::warning::AndroidManifest.xml does not reference @mipmap/ic_launcher"
+          echo "Launcher icons applied from $SRC ($(find "$SRC" -type f | wc -l) files)"
+
+      # Safety net for R8 (release minification): Tink, pulled in by
+      # androidx.security:security-crypto, references annotation classes that
+      # are not in the APK. The plugin's consumer rules already ignore them;
+      # this duplicates that in the generated app so a regenerated project can
+      # never lose it.
+      - name: R8 keep/dontwarn rules for the generated app
+        run: |
+          cat >> src-tauri/gen/android/app/proguard-rules.pro <<'EOF'
+          -dontwarn javax.annotation.**
+          -dontwarn javax.annotation.concurrent.**
+          -dontwarn com.google.errorprone.annotations.**
+          -dontwarn org.checkerframework.**
+          EOF
+
+      # Always an optimized RELEASE build (a debug build is 10x larger), split
+      # into one APK per CPU architecture so each device downloads only its own.
+      - name: Build release APKs (split per ABI)
+        run: npx tauri android build --apk --split-per-abi --target aarch64 --target armv7
+
+      - name: Upload R8 diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: r8-diagnostics
+          path: android/src-tauri/gen/android/app/build/outputs/mapping/**/*.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Zipalign, sign and verify each APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          VERSION=$(jq -r .version src-tauri/tauri.conf.json)
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)
+          # Non-tag builds carry the short commit id so each build is identifiable.
+          SUFFIX=""; [ "${GITHUB_REF_TYPE}" = "tag" ] || SUFFIX="-${GITHUB_SHA::7}"
+          mkdir -p dist work
+          if [ "$HAS_KEYSTORE" = "true" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > work/release.jks
+            KS_ALIAS="$ANDROID_KEY_ALIAS"
+            KS_PASS="$ANDROID_KEYSTORE_PASSWORD"
+            KEY_PASS="$ANDROID_KEY_PASSWORD"
+          else
+            # No secrets configured: sign with a throw-away key so the APK is
+            # installable. A new key every run means a new run's APK cannot
+            # update an older install; add the four ANDROID_* secrets to fix.
+            KS_ALIAS=ci
+            KS_PASS=$(openssl rand -hex 16)
+            KEY_PASS="$KS_PASS"
+            keytool -genkeypair -keystore work/release.jks -alias "$KS_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$KEY_PASS" -dname "CN=Truff Snacks CI"
+            echo "Signed with a temporary CI key. Uninstall any older build before installing; add the ANDROID_* signing secrets for updatable releases." > dist/SIGNING-NOTE.txt
+          fi
+          export KS_PASS KEY_PASS
+          mapfile -t APKS < <(find src-tauri/gen/android -name '*release-unsigned.apk' | sort)
+          test "${#APKS[@]}" -gt 0
+          for APK in "${APKS[@]}"; do
+            base=$(basename "$APK" -release-unsigned.apk)
+            abi=${base#app-}
+            "$BT/zipalign" -p -f 4 "$APK" "work/${abi}.apk"
+            OUT="dist/truff-android-v${VERSION}${SUFFIX}-${abi}.apk"
+            "$BT/apksigner" sign --ks work/release.jks --ks-key-alias "$KS_ALIAS" \
+              --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out "$OUT" "work/${abi}.apk"
+            "$BT/apksigner" verify "$OUT"
+          done
+          rm -rf work
+
+      - name: APK size report and gate
+        run: |
+          set -uo pipefail
+          fail=0
+          { echo "### Android APK sizes (limit ${MAX_APK_MB} MB each)"; echo; echo "| APK | MB |"; echo "|---|---|"; } >> "$GITHUB_STEP_SUMMARY"
+          for f in dist/*.apk; do
+            bytes=$(stat -c%s "$f")
+            mb=$(awk -v b="$bytes" 'BEGIN{printf "%.2f", b/1048576}')
+            echo "$(basename "$f"): ${mb} MB"
+            echo "| $(basename "$f") | ${mb} |" >> "$GITHUB_STEP_SUMMARY"
+            echo "--- largest entries in $(basename "$f")"
+            unzip -lv "$f" | awk 'NR>3 && $1 ~ /^[0-9]+$/ {print $3, $8}' | sort -nr | sed -n 1,12p | awk '{printf "%8.2f MB  %s\n", $1/1048576, $2}'
+            if [ "$bytes" -gt $((MAX_APK_MB * 1048576)) ]; then
+              echo "::error::$(basename "$f") is ${mb} MB, above the ${MAX_APK_MB} MB limit"
+              fail=1
+            fi
+          done
+          exit $fail
+
+      - name: Checksums
+        run: |
+          cd dist
+          ls -l
+          sha256sum *.apk > SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v7
+        if: always() && hashFiles('android/dist/*') != ''
+        with:
+          name: android-apk
+          path: android/dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+  # ---------------------------------------------------------------------------
+  # 4. Publish (runs only if EVERYTHING above succeeded)
+  publish:
+    name: Publish release
+    needs: [version, build-windows, build-android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.v }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: windows-installer
+          path: dist/windows
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: android-apk
+          path: dist/android
+
+      - name: Create the release
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum windows/*.exe android/*.apk | sed 's# [a-z]*/# #' > SHA256SUMS.txt)
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Truff Snacks v$VERSION" \
+            --generate-notes dist/windows/*.exe dist/android/*.apk dist/SHA256SUMS.txt
+
+      - name: Delete older releases
+        if: inputs.delete_old
+        run: |
+          set -euo pipefail
+          gh release list --limit 1000 --json tagName --jq '.[].tagName' \
+          | while read -r tag; do
+              [ "$tag" = "v$VERSION" ] || gh release delete "$tag" --cleanup-tag --yes
+            done
