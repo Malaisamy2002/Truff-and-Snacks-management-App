@@ -294,7 +294,7 @@ export function MergeBillDialog() {
           <Merge className="size-4" /> Merge turf + snacks bill
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>Merge into one bill</DialogTitle>
         </DialogHeader>

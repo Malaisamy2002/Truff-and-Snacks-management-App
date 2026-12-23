@@ -113,7 +113,11 @@ export function drawOverview(ws: Worksheet, o: Overview) {
     header: string[],
     rows: (string | number)[][],
   ) => {
-    header.forEach((h, i) => (ws.getCell(HEAD, col + i).value = h));
+    header.forEach((h, i) => {
+      const isMoney =
+        i > 0 && !/bookings|hours|quantity|visits|players/i.test(h);
+      ws.getCell(HEAD, col + i).value = isMoney ? `${h} (${o.symbol})` : h;
+    });
     rows.forEach((r, ri) =>
       r.forEach((v, i) => {
         const cell = ws.getCell(HEAD + 1 + ri, col + i);
@@ -133,6 +137,14 @@ export function drawOverview(ws: Worksheet, o: Overview) {
   for (let i = 0; i < depth; i++) {
     styleBodyRow(ws, HEAD + 1 + i, 6, i % 2 === 1);
     ws.getRow(HEAD + 1 + i).height = 20;
+  }
+  // No empty boxes: clear the cells that belong to neither table.
+  for (let i = -1; i < depth; i++) {
+    for (let c = 1; c <= 6; c++) {
+      const inTrend = c <= trend.header.length && i < trend.rows.length;
+      const inSplit = c >= 5 && split.length > 0 && i < split.length;
+      if (!inTrend && !inSplit) ws.getCell(HEAD + 1 + i, c).style = {};
+    }
   }
 
   const top = HEAD + depth + 1; // 0-based anchor, one blank row below
@@ -175,10 +187,11 @@ export function drawOverview(ws: Worksheet, o: Overview) {
     });
   }
   ws.views = [{ showGridLines: false }];
-  setPrintSetup(ws, { landscape: true, footerText: o.shopName });
-  // Excel ignores manual page breaks while "fit to page" is on.
-  ws.pageSetup.fitToPage = false;
-  if (charts) ws.getRow(top).addPageBreak(); // print: charts whole on page 2
+  // Print: the whole summary on one upright page. Charts float over rows that
+  // hold no cells, so mark the last one to keep them inside the printed area.
+  setPrintSetup(ws, { landscape: false, footerText: o.shopName });
+  ws.pageSetup.fitToHeight = 1;
+  if (charts) ws.pageSetup.printArea = `A1:F${top + 18}`;
 }
 
 const courtNote = (rows: CourtPerformanceRow[]) =>

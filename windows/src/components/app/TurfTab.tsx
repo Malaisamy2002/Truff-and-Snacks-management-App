@@ -253,7 +253,7 @@ function CancelBookingButton({
   return (
     <>
       <Button
-        size="touch"
+        size="sm"
         variant="outline"
         aria-label="Cancel booking"
         onClick={() => {
@@ -1748,7 +1748,7 @@ export function TurfTab({
                                   phone={b.phone}
                                   section={INVOICE_SECTIONS.turf}
                                   noun="booking receipt"
-                                  size="touch"
+                                  size="sm"
                                 />
                                 {(() => {
                                   const due = Math.max(
@@ -1762,7 +1762,7 @@ export function TurfTab({
                                     !b.merged_into_bill_id &&
                                     isLive(b) && (
                                       <Button
-                                        size="touch"
+                                        size="sm"
                                         variant="outline"
                                         aria-label="Pay via UPI"
                                         title="Pay via UPI"
@@ -1776,7 +1776,7 @@ export function TurfTab({
                                   );
                                 })()}
                                 <Button
-                                  size="touch"
+                                  size="sm"
                                   variant="outline"
                                   aria-label="Reschedule booking"
                                   // Same guard as delete: a merged booking's
@@ -1829,7 +1829,7 @@ export function TurfTab({
                                     />
                                   )}
                                 <ConfirmDeleteButton
-                                  size="touch"
+                                  size="sm"
                                   disabled={!!b.merged_into_bill_id || moved}
                                   ariaLabel="Delete booking"
                                   title={`Delete booking ${b.booking_no}?`}

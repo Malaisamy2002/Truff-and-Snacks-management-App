@@ -182,18 +182,17 @@
     font-family: var(--font-sans);
     min-height: 100%;
     background: var(--color-background);
-    /* Android's Chromium WebView runs a "font boosting" text autosizer that
-     * inflates font sizes inside narrow columns/cards independently of the
-     * CSS you actually wrote — it's Android-only (WebView2 on Windows has no
-     * such algorithm), which is exactly why the same layout can look fine on
-     * Windows but have inconsistent, oversized type and knock-on spacing/
-     * wrapping issues on Android. Pinning this to 100% makes every element
-     * render at its authored font-size on both platforms. */
+    /* No-op on WebView2, but keeps this file identical in behavior to the
+     * Android build's html rule so the two don't drift apart again. */
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
   }
 
   body {
+    /* The window is user-resizable down to a narrow width — without this,
+     * content that doesn't shrink (a wide table, a long unbroken label)
+     * forces a horizontal scrollbar on the whole app instead of just
+     * scrolling within its own section. */
     min-width: 0;
     min-height: 100dvh;
     overflow-x: hidden;
@@ -224,6 +223,8 @@
     touch-action: manipulation;
   }
 
+  /* Prevents a wide image, icon or embedded PDF preview from forcing the
+   * window wider than its content area when resized down. */
   img,
   svg,
   canvas {
@@ -278,12 +279,10 @@
 }
 
 /* Softer frosted surface for inner rows / chips. No backdrop-filter here on
-   purpose: this utility is applied per-row inside scrolling lists
-   (OutstandingTab, ExpensesTab, CustomerDirectoryCard, BillsTab,
-   SnackSalesList), and a blurred+composited GPU layer per row is one of the
-   most expensive things you can ask Android's WebView to do during scroll —
-   it was costing ~25-50 fresh backdrop bitmaps a frame. The higher solid
-   mix below approximates the frosted look without the blur pass. */
+   purpose: kept in sync with the Android repo, where this utility is
+   applied per-row inside scrolling lists and a blurred+composited layer
+   per row was the root cause of a real scroll-perf bug there. The higher
+   solid mix below approximates the frosted look without the blur pass. */
 @utility frost-soft {
   background: color-mix(in oklab, var(--card) 72%, transparent);
   border-color: color-mix(in oklab, var(--border) 60%, transparent);
@@ -401,31 +400,6 @@
 }
 [data-density="compact"] [data-slot="card-content"] {
   padding: 0.75rem;
-}
-
-/*
- * Android density pass.
- *
- * The app is designed to work on wide desktop screens too, but most Android
- * devices have only 360–412 CSS pixels available. Keep the frosted treatment
- * while reducing blur work and removing a few desktop-sized gaps that make
- * forms and lists feel unnecessarily tall on a phone.
- */
-@media (max-width: 767px) {
-  /* .frost-soft removed from this override: it no longer carries a
-     backdrop-filter at all (see the utility definition above), so
-     re-applying one here at "only" 9px would silently undo that fix on
-     every phone-width viewport — which is every Android device this
-     override exists for. .frost is a once-per-screen chrome surface
-     (headers, sheets), not a per-row one, so it keeps a reduced blur. */
-  .frost {
-    backdrop-filter: blur(9px) saturate(1.08);
-    -webkit-backdrop-filter: blur(9px) saturate(1.08);
-  }
-
-  [data-slot="card"] {
-    border-radius: 1.125rem;
-  }
 }
 
 /*

@@ -14,7 +14,6 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Checkbox } from "@/components/ui/checkbox";
 
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
@@ -25,26 +24,30 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   DEFAULT_PRINT_SETTINGS,
   DENSITY_OPTIONS,
   LINE_SPACING_OPTIONS,
   PAPER_TYPES,
   PRINTER_PRESETS,
+  PRINT_METHOD_OPTIONS,
   isRollPaper,
   usePrintSettings,
   type DensityId,
   type LineSpacingId,
   type PaperId,
+  type PrintMethod,
 } from "@/lib/print";
 import { UPI_APPS, type UpiAppId } from "@/lib/receipt-upi";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   SAMPLE_DOCUMENT_OPTIONS,
   sampleDocument,
   type SampleDocumentKind,
 } from "@/lib/document-samples";
+import { buildReceiptPdf, printReceipt } from "@/lib/receipt";
 import { isAndroid } from "@/lib/desktop";
-import { previewReceipt, printReceipt } from "@/lib/receipt";
 import {
   SettingsActions,
   SettingsField,
@@ -63,13 +66,33 @@ export function PrintSettingsCard({
   const [sampleKind, setSampleKind] = useState<SampleDocumentKind>("sales");
   const sample = sampleDocument(sampleKind);
   const { settings, save } = usePrintSettings();
+  const [vpaOpen, setVpaOpen] = useState(false);
+  const [payeeOpen, setPayeeOpen] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [printerList, setPrinterList] = useState<string[]>([]);
+  const [detectingPrinters, setDetectingPrinters] = useState(false);
+
+  const detectPrinters = async () => {
+    setDetectingPrinters(true);
+    try {
+      const { listAvailablePrinters } = await import("@/lib/printers");
+      const names = await listAvailablePrinters();
+      setPrinterList(names);
+      if (names.length === 0) {
+        toast.error("No printers found", {
+          description:
+            "Make sure a printer is installed in Windows, then try again.",
+        });
+      }
+    } finally {
+      setDetectingPrinters(false);
+    }
+  };
   const set = <K extends keyof typeof settings>(
     k: K,
     v: (typeof settings)[K],
   ) => save({ ...settings, [k]: v });
   const rollPaper = isRollPaper(settings.paper);
-  const [vpaOpen, setVpaOpen] = useState(false);
-  const [payeeOpen, setPayeeOpen] = useState(false);
   const [numberDrafts, setNumberDrafts] = useState({
     customWidthMm: String(settings.customWidthMm),
     copies: String(settings.copies),
@@ -78,9 +101,8 @@ export function PrintSettingsCard({
     a4ContentTopMm: String(settings.a4ContentTopMm),
   });
 
-  // Keep edits as text until the field is complete. Saving on every keypress
-  // made it impossible to clear "80" before typing a new width: the empty
-  // intermediate value was immediately replaced with a fallback number.
+  // Preserve an empty/partial value while editing; save the validated number
+  // only after leaving the field instead of replacing every keystroke.
   useEffect(() => {
     setNumberDrafts({
       customWidthMm: String(settings.customWidthMm),
@@ -99,7 +121,6 @@ export function PrintSettingsCard({
 
   const editNumber = (key: keyof typeof numberDrafts, value: string) =>
     setNumberDrafts((current) => ({ ...current, [key]: value }));
-
   const commitNumber = (
     key: keyof typeof numberDrafts,
     min: number,
@@ -111,8 +132,25 @@ export function PrintSettingsCard({
     const value = Number.isFinite(parsed)
       ? Math.max(min, Math.min(max, parsed))
       : fallback;
-    const committed = round ? Math.round(value) : value;
-    set(key, committed as (typeof settings)[typeof key]);
+    const final = round ? Math.round(value) : value;
+    if (Number.isFinite(parsed) && parsed !== final) {
+      toast.info(`Adjusted to ${final} — allowed range is ${min}\u2013${max}`);
+    }
+    set(key, final as (typeof settings)[typeof key]);
+  };
+
+  // The Windows desktop shell does not reliably support browser popups, so
+  // keep the PDF preview in this dialog. Revoke each temporary Blob URL once
+  // the dialog closes (or the component unmounts) to avoid retaining PDFs.
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  const showLayoutPreview = () => {
+    const pdf = buildReceiptPdf(sample, settings);
+    setPreviewUrl(URL.createObjectURL(pdf.output("blob") as Blob));
   };
 
   const textSize = (
@@ -352,6 +390,71 @@ export function PrintSettingsCard({
                   />
                 </SettingsField>
               )}
+              {/* Windows-only: Android always uses its own print dialog. */}
+              {!isAndroid() && (
+                <SettingsField
+                  label="Print method"
+                  hint="Pick exactly one — Print always uses just this, never both."
+                >
+                  <ToggleGroup
+                    type="single"
+                    variant="outline"
+                    value={settings.printMethod}
+                    onValueChange={(v) =>
+                      v && set("printMethod", v as PrintMethod)
+                    }
+                    className="w-full justify-stretch"
+                  >
+                    {PRINT_METHOD_OPTIONS.map((opt) => (
+                      <ToggleGroupItem
+                        key={opt.id}
+                        value={opt.id}
+                        className="flex-1 text-xs"
+                      >
+                        {opt.label}
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                </SettingsField>
+              )}
+              {!isAndroid() && settings.printMethod === "named-printer" && (
+                <SettingsField
+                  label="Printer"
+                  hint="Sends jobs straight to this printer — no dialog appears."
+                >
+                  <div className="flex gap-2">
+                    <Select
+                      {...(settings.selectedPrinter
+                        ? { value: settings.selectedPrinter }
+                        : {})}
+                      onValueChange={(v) => set("selectedPrinter", v)}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="Choose a printer…" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(settings.selectedPrinter &&
+                        !printerList.includes(settings.selectedPrinter)
+                          ? [settings.selectedPrinter, ...printerList]
+                          : printerList
+                        ).map((name) => (
+                          <SelectItem key={name} value={name}>
+                            {name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={detectPrinters}
+                      disabled={detectingPrinters}
+                    >
+                      {detectingPrinters ? "Detecting…" : "Detect"}
+                    </Button>
+                  </div>
+                </SettingsField>
+              )}
             </SettingsGrid>
           </SettingsGroup>
 
@@ -389,7 +492,7 @@ export function PrintSettingsCard({
               </div>
               <SettingsField
                 label="UPI ID for Scan & Pay"
-                hint="Adds a UPI QR code to the premium A4/A5/80mm layouts. Leave blank to hide it."
+                hint="Adds a UPI QR code to the premium A4/A5/80mm/58mm/50mm layouts. Leave blank to hide it."
               >
                 <Input
                   value={settings.upiId}
@@ -488,7 +591,7 @@ export function PrintSettingsCard({
               </div>
               <SettingsField
                 label="UPI apps shown"
-                hint="Which app names print under the QR code. Defaults to Google Pay + PhonePe."
+                hint="Which app chips print under the QR code. Defaults to GPay + PhonePe."
                 full
               >
                 <div className="flex flex-wrap gap-4">
@@ -505,7 +608,7 @@ export function PrintSettingsCard({
                             : settings.upiApps.filter((id) => id !== app.id);
                           // Keep at least one app checked — an empty list
                           // would otherwise silently fall back to the
-                          // Google Pay + PhonePe default, leaving the checkboxes
+                          // GPay+PhonePe default, leaving the checkboxes
                           // out of sync with what actually prints.
                           if (next.length) set("upiApps", next);
                         }}
@@ -526,25 +629,6 @@ export function PrintSettingsCard({
                 label="Auto-print after saving a bill"
                 checked={settings.autoPrint}
                 onCheckedChange={(v) => set("autoPrint", v)}
-              />
-              <SettingsSwitchRow
-                label="Preview before printing"
-                // printReceipt() (receipt.ts) branches on isAndroid() before
-                // it ever checks previewBeforePrint — every print on Android
-                // already saves the PDF and opens it in the native viewer
-                // first (Android WebView can't silently print), so this
-                // setting has no separate effect there. Disabling it here
-                // instead of leaving it live-but-inert, which used to let
-                // someone toggle it off expecting a direct print and see no
-                // change.
-                hint={
-                  isAndroid()
-                    ? "Always on for this device — printing opens the PDF viewer first"
-                    : "Opens in a tab instead of printing right away"
-                }
-                checked={isAndroid() ? true : settings.previewBeforePrint}
-                onCheckedChange={(v) => set("previewBeforePrint", v)}
-                disabled={isAndroid()}
               />
             </div>
           </SettingsGroup>
@@ -577,14 +661,15 @@ export function PrintSettingsCard({
             <SettingsActions>
               <Button
                 variant="outline"
-                onClick={() => printReceipt(sample, settings)}
+                onClick={() =>
+                  !isAndroid() && settings.printMethod === "pdf"
+                    ? showLayoutPreview()
+                    : printReceipt(sample, settings)
+                }
               >
                 <Printer className="mr-1 h-4 w-4" /> Test print
               </Button>
-              <Button
-                variant="outline"
-                onClick={() => void previewReceipt(sample, settings)}
-              >
+              <Button variant="outline" onClick={showLayoutPreview}>
                 <Eye className="mr-1 h-4 w-4" /> Preview layout
               </Button>
               <Button
@@ -689,6 +774,42 @@ export function PrintSettingsCard({
               Done
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={previewUrl !== null}
+        onOpenChange={(open) => {
+          if (!open) setPreviewUrl(null);
+        }}
+      >
+        <DialogContent className="grid h-[85dvh] max-w-5xl grid-rows-[auto_minmax(0,1fr)] gap-3 p-4 sm:rounded-xl sm:p-4">
+          <DialogHeader className="pr-8">
+            <DialogTitle>Receipt layout preview</DialogTitle>
+            <DialogDescription>
+              This sample uses the paper, spacing, margins, and branding
+              selected above.
+            </DialogDescription>
+          </DialogHeader>
+          {previewUrl ? (
+            <object
+              aria-label="Receipt layout PDF preview"
+              className="h-full min-h-0 w-full rounded-md border bg-muted"
+              data={previewUrl}
+              type="application/pdf"
+            >
+              <p className="p-4 text-sm text-muted-foreground">
+                PDF preview is unavailable on this device.{" "}
+                <a
+                  className="underline"
+                  href={previewUrl}
+                  download="print-test.pdf"
+                >
+                  Download the sample receipt instead.
+                </a>
+              </p>
+            </object>
+          ) : null}
         </DialogContent>
       </Dialog>
     </section>

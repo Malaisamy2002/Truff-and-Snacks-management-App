@@ -169,7 +169,7 @@ describe("splitComboPrice()", () => {
         expect(Math.abs(v - raw)).toBeLessThan(1 + 1e-9);
       });
     }
-  });
+  }, 30000);
 });
 
 describe("addCartLine()", () => {

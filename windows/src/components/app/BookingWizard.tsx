@@ -440,27 +440,21 @@ export function BookingWizard({
         </div>
       )}
 
-      {/* Navigation — full-width, thumb-reachable on phone screens */}
+      {/* Navigation */}
       <div className="flex items-center gap-2 pt-1">
         {editing && onCancelEdit && (
-          <Button
-            type="button"
-            size="lg"
-            variant="ghost"
-            onClick={onCancelEdit}
-          >
+          <Button type="button" variant="ghost" onClick={onCancelEdit}>
             Cancel edit
           </Button>
         )}
         {step > 1 && (
-          <Button type="button" size="lg" variant="outline" onClick={goBack}>
+          <Button type="button" variant="outline" onClick={goBack}>
             <ChevronLeft className="mr-1 h-4 w-4" /> Back
           </Button>
         )}
         {step < 4 ? (
           <Button
             type="button"
-            size="lg"
             className="flex-1"
             onClick={goNext}
             disabled={
@@ -472,7 +466,6 @@ export function BookingWizard({
         ) : (
           <Button
             type="button"
-            size="lg"
             className="flex-1"
             onClick={onSubmit}
             disabled={submitting}

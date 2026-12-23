@@ -23,6 +23,11 @@ const SHORTCUT_GROUPS: {
   {
     section: "Everywhere",
     items: [
+      {
+        keys: `${MOD} + K`,
+        label:
+          "Open the command palette (search, quick actions, jump to a tab)",
+      },
       { keys: `${MOD} + Enter`, label: "Save / submit the current form" },
       {
         keys: "Alt + 1 … 8",
@@ -187,8 +192,9 @@ export function DataEntryShortcuts({
   );
 }
 
-/** Small persistent button (bottom-left, out of the way of the scroll
- * button on the right) that opens the same shortcuts dialog on tap — the
+/** Small persistent button (bottom-right gutter, stacked directly above the
+ * scroll button — it used to sit bottom-left, where it covered the last
+ * sidebar item at the minimum window size) that opens the same shortcuts dialog on tap — the
  * discoverable path for anyone who wouldn't think to press "?". */
 export function ShortcutsHintButton({ onClick }: { onClick: () => void }) {
   const { on: arranging } = useArrangeMode();
@@ -201,7 +207,7 @@ export function ShortcutsHintButton({ onClick }: { onClick: () => void }) {
       onClick={onClick}
       title="Keyboard shortcuts (?)"
       aria-label="Keyboard shortcuts"
-      className="frost fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] [@media(pointer:coarse)]:hidden left-4 z-30 size-12 rounded-full shadow-lg md:bottom-6 [[data-cart-bar]_&]:bottom-[calc(9.5rem+env(safe-area-inset-bottom))] md:[[data-cart-bar]_&]:bottom-6"
+      className="frost fixed right-4 bottom-[calc(9.75rem+env(safe-area-inset-bottom))] [@media(pointer:coarse)]:hidden z-30 size-12 rounded-full shadow-lg md:bottom-[5.25rem] [[data-cart-bar]_&]:bottom-[calc(13.25rem+env(safe-area-inset-bottom))] md:[[data-cart-bar]_&]:bottom-[9.75rem]"
     >
       <Keyboard className="size-5" />
     </Button>

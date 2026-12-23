@@ -89,7 +89,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     head: () => ({
       meta: [
         { charSet: "utf-8" },
-        { name: "viewport", content: "width=device-width, initial-scale=1" },
+        {
+          name: "viewport",
+          content:
+            "width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content",
+        },
         { title: "Turf Bookings & Sales — Booking, Billing & Reports" },
         {
           name: "description",
@@ -137,12 +141,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           rel: "stylesheet",
           href: appCss,
         },
-        // Fonts are self-hosted via @fontsource-variable (bundled at build
-        // time, imported in styles.css) rather than fetched from
-        // fonts.googleapis.com at runtime — this app is offline-first, and
-        // a render-blocking <link> to a remote Google Fonts URL stalls
-        // first paint whenever there's no network, which is a real
-        // possibility for a desktop business app that isn't always online.
         { rel: "icon", href: "/favicon.png", type: "image/png" },
         { rel: "apple-touch-icon", href: "/icons/apple-touch-icon.png" },
         { rel: "manifest", href: "/manifest.webmanifest" },
@@ -209,8 +207,8 @@ function RootComponent() {
         <ArrangeToolbar />
         <Toaster
           // Bottom-centre, not bottom-right: the right-hand corner holds the
-          // scroll button, the shortcuts hint and (on Sell) the docked cart
-          // bar's "Generate bill", and a toast landed on top of all three.
+          // scroll button, the shortcuts hint and the docked cart bar, and a
+          // toast landed on top of them (same fix as the Windows build).
           position="bottom-center"
           richColors
           // Alerts used to vanish after ~4 s, too quick to read on a phone.

@@ -30,12 +30,6 @@ All notable changes to this consolidation are recorded here, newest first.
   longer assumes every expense left the drawer as cash. See
   `docs/calculation-rules.md` §2c for the details.
 
-### Removed
-
-- The unfinished GitHub-backup module (`src/lib/github.ts`, `github.test.ts`,
-  the `readGithubConfig`/`writeGithubConfig` credential slot). It was never
-  wired into any UI component, so this is a source-tree cleanup only.
-
 ### Fixed
 
 - **Year-archiving saved cleartext data to a shared folder:** `archiveYear()`
@@ -48,19 +42,31 @@ All notable changes to this consolidation are recorded here, newest first.
   before this fix, that specific file is still plaintext — move it
   somewhere secure or delete it once you've confirmed the archived data
   reached Telegram safely. Archives made after this fix are fine as-is.
-- **Security regression from the GitHub-backup work, now reverted along with
-  it:** `keyring_get_token`/`keyring_set_token`/`keyring_delete_token`
-  (desktop) and `secureSet`/`secureGet`/`secureDelete` (Android) had started
-  accepting a caller-supplied credential name straight from the webview with
-  no validation, so any script running in the webview could read, overwrite,
-  or delete an arbitrary named entry in the OS credential store (or this
-  app's encrypted Android prefs) — not just this app's own secrets. Both are
-  back to a fixed allowlist of known slots (`telegram-backup-token`,
-  `telegram-backup-extra-tokens`, `backup-passphrase`); `service` on desktop
-  is hardcoded again and never passed from JS. See `src-tauri/src/lib.rs` and
-  `AndroidSavePlugin.kt`.
-- Removed `https://api.github.com` from the CSP `connect-src` in
-  `tauri.conf.json` now that nothing calls it.
+- **Credential collision bug:** the backup passphrase and the Telegram bot
+  token were silently sharing one OS-keyring entry. `backup-passphrase.ts`
+  called `keyring_get_token`/`keyring_set_token` with `{ service, account }`,
+  but the Rust commands took no parameters and always read/wrote one
+  hardcoded slot — so saving a backup passphrase silently overwrote the
+  saved Telegram bot token, and vice versa. `keyring_get_token`/`set`/
+  `delete` now accept an `account` parameter (checked against a fixed
+  allowlist, never an arbitrary caller-supplied name) so each secret has its
+  own entry. See `src-tauri/src/lib.rs`.
+- **Extra Telegram bot tokens stored in plaintext:** the round-robin "extra
+  bots" feature (already live in `TelegramBackupCard`'s UI) saved its tokens
+  in plain `localStorage` via `Meta`/`META_KEY`, even on desktop where the
+  OS keyring is otherwise used for the primary bot token. They now go
+  through the same tiered secret storage as the primary token (OS keyring
+  on desktop, Keystore-backed `EncryptedSharedPreferences` on Android via
+  the `android-save` plugin, `localStorage` only as the last-resort browser
+  fallback). See `telegram-backup.ts`'s `readExtraTokens`/`writeExtraTokens`.
+- Ported the Android secure-credential-store plugin support
+  (`secureGet`/`secureSet`/`secureDelete`, Keystore-backed
+  `EncryptedSharedPreferences`) into this project's copy of the
+  `android-save` plugin — `AndroidSavePlugin.kt`,
+  `plugins/android-save/src/lib.rs` — along with the `FileProvider` manifest
+  entry and `res/xml/android_save_file_paths.xml` needed for
+  `AndroidSavePlugin.openFile()` on API ≤ 28, both previously missing from
+  this project's copy of the plugin.
 
 ### Added
 
@@ -94,6 +100,16 @@ All notable changes to this consolidation are recorded here, newest first.
 - `fake-indexeddb` as a dev dependency, so tests that exercise real `db`
   reads/writes (backup, receipts-share, expenses) run against an actual
   in-memory IndexedDB instead of needing a browser.
+
+### Removed
+
+- GitHub backup/restore entirely: `src/lib/github.ts` and `github.test.ts`,
+  the "GitHub backup" card (and the now-empty "Advanced" collapsible around
+  it) in `BackupCard.tsx`, and the GitHub push step in year-archiving.
+  Archiving a year (`archiveYear()` in `archive.ts`) now only downloads the
+  year's file locally before deleting it — it no longer requires GitHub to
+  be configured first, and archive-log entries no longer record a GitHub
+  path.
 
 ### Changed
 
