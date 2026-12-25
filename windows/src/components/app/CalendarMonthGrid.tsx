@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { cn } from "@/lib/utils";
 
 export interface CalendarGridItem {
@@ -53,7 +54,7 @@ const MAX_DOTS = 3;
  * - Chips use theme colours with a coloured edge instead of white-on-colour
  *   text, so contrast holds in light and dark mode.
  */
-export function CalendarMonthGrid({
+export const CalendarMonthGrid = memo(function CalendarMonthGrid({
   month,
   selectedKey,
   todayKey,
@@ -174,4 +175,4 @@ export function CalendarMonthGrid({
       </div>
     </div>
   );
-}
+});

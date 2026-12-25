@@ -109,6 +109,7 @@ import {
   type TeamExportFormat,
   type TeamExportProfile,
 } from "@/lib/teams-export";
+import { SearchInput } from "./SearchInput";
 
 type CustomerSortField = "name" | "number" | "recent" | "due";
 
@@ -842,10 +843,9 @@ export function CustomerDirectoryCard() {
           </Dialog>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
+            <SearchInput
               className="pl-9"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onSearch={setQ}
               placeholder="Search name or phone"
               data-shortcut="search"
             />

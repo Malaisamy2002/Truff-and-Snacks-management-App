@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { savedCourtText } from "@/lib/court-text";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -29,7 +29,7 @@ const dayViewSortKey = (label: string | null) => {
 };
 
 /** Month calendar of turf bookings: tap a day to see who is booked. */
-export function TurfCalendarCard() {
+export const TurfCalendarCard = memo(function TurfCalendarCard() {
   const { data: bookings = [] } = useTurfBookings();
   // Month anchor from the IST date (same clock as `iso()` below), not the
   // device's local date.
@@ -47,10 +47,27 @@ export function TurfCalendarCard() {
       // would be double-counted against the bill it was rolled into.
       if (!isFinancialBooking(b)) continue;
       const key = b.booking_date.slice(0, 10);
-      map.set(key, [...(map.get(key) ?? []), b]);
+      const list = map.get(key);
+      if (list) list.push(b);
+      else map.set(key, [b]);
     }
     return map;
   }, [bookings]);
+
+  const getDay = useCallback(
+    (key: string) => {
+      const n = byDay.get(key)?.length ?? 0;
+      return {
+        items: Array.from({ length: n }, (_, i) => ({
+          id: `${key}-${i}`,
+          label: "",
+          color: "var(--primary)",
+        })),
+        ...(n > 0 ? { summary: `${n} slot${n > 1 ? "s" : ""}` } : {}),
+      };
+    },
+    [byDay],
+  );
 
   const year = cursor.getFullYear();
   const month = cursor.getMonth();
@@ -107,17 +124,7 @@ export function TurfCalendarCard() {
               selectedKey={selected}
               todayKey={iso(new Date())}
               onSelect={setSelected}
-              getDay={(key) => {
-                const n = byDay.get(key)?.length ?? 0;
-                return {
-                  items: Array.from({ length: n }, (_, i) => ({
-                    id: `${key}-${i}`,
-                    label: "",
-                    color: "var(--primary)",
-                  })),
-                  ...(n > 0 ? { summary: `${n} slot${n > 1 ? "s" : ""}` } : {}),
-                };
-              }}
+              getDay={getDay}
             />
           </LayoutPart>
 
@@ -183,4 +190,4 @@ export function TurfCalendarCard() {
       </CardContent>
     </Card>
   );
-}
+});

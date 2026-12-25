@@ -83,6 +83,7 @@ import {
   LayoutParts,
 } from "./LayoutSection";
 import { errorMessage } from "@/lib/utils";
+import { SearchInput } from "./SearchInput";
 
 type BillSortField = "date" | "customer" | "balance" | "total";
 
@@ -393,11 +394,10 @@ export function BillsTab() {
                   className="space-y-3"
                 >
                   <LayoutPart id="bills.search-filter.search">
-                    <Input
+                    <SearchInput
                       className="h-12"
                       placeholder="Search customer or invoice no."
-                      value={q}
-                      onChange={(e) => setQ(e.target.value)}
+                      onSearch={setQ}
                       data-shortcut="search"
                     />
                   </LayoutPart>

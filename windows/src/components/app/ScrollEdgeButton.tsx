@@ -27,23 +27,31 @@ export function ScrollEdgeButton() {
       setAtBottom(scrollTop + viewport >= scrollHeight - NEAR_EDGE_PX);
     };
 
+    // Measure at most once per screen frame, however often events fire.
+    let frame = 0;
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        update();
+      });
+    };
+
     update();
-    window.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
 
     // Content height can change without a scroll or window-resize event —
     // opening a Settings accordion section, a tab switch, a list growing as
-    // data loads. ResizeObserver catches those instantly; the interval below
-    // is just a safety net for anything it misses.
-    const ro = new ResizeObserver(update);
+    // data loads. ResizeObserver catches those.
+    const ro = new ResizeObserver(schedule);
     ro.observe(document.body);
-    const interval = window.setInterval(update, 1000);
 
     return () => {
-      window.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
       ro.disconnect();
-      window.clearInterval(interval);
+      cancelAnimationFrame(frame);
     };
   }, []);
 

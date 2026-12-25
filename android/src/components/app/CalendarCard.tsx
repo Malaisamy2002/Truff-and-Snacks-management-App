@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import {
   CalendarDays,
   ChevronLeft,
@@ -72,7 +72,25 @@ const monthAnchorOf = (dateStr: string) => {
 const istIso = (date: string, time: string) =>
   new Date(`${date}T${time || "00:00"}:00+05:30`).toISOString();
 
-export function CalendarCard() {
+const TIME_FMT = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  hour: "numeric",
+  minute: "2-digit",
+});
+const formatTime = (iso: string) => TIME_FMT.format(new Date(iso));
+
+function groupByDay<T>(rows: T[], keyOf: (row: T) => string) {
+  const map = new Map<string, T[]>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    const list = map.get(key);
+    if (list) list.push(row);
+    else map.set(key, [row]);
+  }
+  return map;
+}
+
+export const CalendarCard = memo(function CalendarCard() {
   // "Today" is the IST date everywhere on this card, whatever the device
   // time zone is.
   const [month, setMonth] = useState(() => monthAnchorOf(localDateStr()));
@@ -275,26 +293,36 @@ export function CalendarCard() {
       ),
     [bookings, month, filters.booking],
   );
-  const dayItems = useMemo(() => {
-    const manual = monthItems.filter(
-      (e) => istDateTimeInput(e.start_at).date === selectedDate,
-    );
-    const bs = bookingItems.filter((b) => b.booking_date === selectedDate);
-    return { manual, bs };
-  }, [monthItems, bookingItems, selectedDate]);
-  const itemsForDay = (k: string) => {
-    return {
-      key: k,
-      manual: monthItems.filter((e) => istDateTimeInput(e.start_at).date === k),
-      bookings: bookingItems.filter((b) => b.booking_date === k),
-    };
+  // Group once per data change, so each day cell is a simple lookup.
+  const eventsByDay = useMemo(
+    () => groupByDay(monthItems, (e) => istDateTimeInput(e.start_at).date),
+    [monthItems],
+  );
+  const bookingsByDay = useMemo(
+    () => groupByDay(bookingItems, (b) => b.booking_date),
+    [bookingItems],
+  );
+  const dayItems = {
+    manual: eventsByDay.get(selectedDate) ?? [],
+    bs: bookingsByDay.get(selectedDate) ?? [],
   };
-  const formatTime = (iso: string) =>
-    new Date(iso).toLocaleTimeString("en-IN", {
-      timeZone: "Asia/Kolkata",
-      hour: "numeric",
-      minute: "2-digit",
-    });
+  const getDay = useCallback(
+    (key: string) => ({
+      items: [
+        ...(bookingsByDay.get(key) ?? []).map((b) => ({
+          id: `b-${b.id}`,
+          label: b.customer_name || b.booking_no || "Booking",
+          color: categoryColors["booking"] ?? "#3b82f6",
+        })),
+        ...(eventsByDay.get(key) ?? []).map((e) => ({
+          id: `e-${e.id}`,
+          label: `${e.all_day ? "" : `${formatTime(e.start_at)} `}${e.title}`,
+          color: e.color || (categoryColors[e.kind] ?? "#6b7280"),
+        })),
+      ],
+    }),
+    [bookingsByDay, eventsByDay],
+  );
   return (
     <Card>
       <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -373,23 +401,7 @@ export function CalendarCard() {
           todayKey={localDateStr()}
           maxChips={2}
           onSelect={setSelectedDate}
-          getDay={(key) => {
-            const x = itemsForDay(key);
-            return {
-              items: [
-                ...x.bookings.map((b) => ({
-                  id: `b-${b.id}`,
-                  label: b.customer_name || b.booking_no || "Booking",
-                  color: categoryColors["booking"] ?? "#3b82f6",
-                })),
-                ...x.manual.map((e) => ({
-                  id: `e-${e.id}`,
-                  label: `${e.all_day ? "" : `${formatTime(e.start_at)} `}${e.title}`,
-                  color: e.color || (categoryColors[e.kind] ?? "#6b7280"),
-                })),
-              ],
-            };
-          }}
+          getDay={getDay}
         />
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
           <div>
@@ -825,4 +837,4 @@ export function CalendarCard() {
       </Dialog>
     </Card>
   );
-}
+});

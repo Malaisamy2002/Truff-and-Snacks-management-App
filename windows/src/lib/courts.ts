@@ -304,13 +304,29 @@ export function resolveCourtIds(
 ): Map<string, string[]> {
   const all = courtIdsFor(totalCourts);
   const out = new Map<string, string[]>();
-  const busy = new Map<string, [number, number][]>(all.map((c) => [c, []]));
+  // Busy times are filed by court and day, so a clash check only looks at the
+  // days a booking touches instead of every earlier booking.
+  const busy = new Map<string, [number, number][]>();
+  const dayKeys = (c: string, [s, e]: [number, number]) => {
+    const keys: string[] = [];
+    for (let d = Math.floor(s / 1440); d <= Math.floor(e / 1440); d++)
+      keys.push(`${c}:${d}`);
+    return keys;
+  };
   const clash = (c: string, iv: [number, number]) =>
-    (busy.get(c) ?? []).some(([s, e]) => iv[0] < e && s < iv[1]);
+    dayKeys(c, iv).some((k) =>
+      busy.get(k)?.some(([s, e]) => iv[0] < e && s < iv[1]),
+    );
   const hold = (b: WithCourtIds, ids: string[]) => {
     out.set(b.id!, ids);
     const iv = absInterval(b);
-    if (iv) for (const c of ids) busy.set(c, [...(busy.get(c) ?? []), iv]);
+    if (!iv) return;
+    for (const c of ids)
+      for (const k of dayKeys(c, iv)) {
+        const list = busy.get(k);
+        if (list) list.push(iv);
+        else busy.set(k, [iv]);
+      }
   };
 
   const live = bookings

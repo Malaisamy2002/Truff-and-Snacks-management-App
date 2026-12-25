@@ -181,17 +181,20 @@ export const formatDMY = (iso: string): string => {
   return `${day}-${month}-${d.getFullYear()}`;
 };
 
+// Shared: building a formatter for every row is slow.
+const TIME_12H = new Intl.DateTimeFormat("en-IN", {
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: true,
+});
+
 /** Same DD-MM-YYYY convention as formatDMY, with a time-of-day suffix for
  * timestamped log entries (Calc history, expense records) where the time
  * matters and not just the day. */
 export const shortDate = (iso: string) => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  const time = d.toLocaleTimeString("en-IN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  });
+  const time = TIME_12H.format(d);
   return `${formatDMY(iso)}, ${time}`;
 };
 

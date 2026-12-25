@@ -1,6 +1,7 @@
 import { isCancelled } from "./record-state";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { readCache, writeCache } from "./data";
+import { localDateStr } from "./utils";
 import { bookingTaxable, freezeTax } from "./biz";
 import { rupees } from "./money";
 import {
@@ -857,17 +858,23 @@ export async function assertTurfSlotAvailableInTransaction(
   excludeId?: string,
 ): Promise<void> {
   if (isCancelled(candidate)) return;
-  const [rows, setting] = await Promise.all([
-    db.turf_bookings.toArray(),
-    db.app_settings.get("slot_durations"),
-  ]);
+  const setting = await db.app_settings.get("slot_durations");
   const totalCourts = clampCourts(
     (setting?.value as Partial<SlotDurations> | undefined)?.total_courts ?? 1,
   );
-  const held = resolveCourtIds(rows, totalCourts);
   const wanted = candidate.court_ids?.length ? candidate.court_ids : [];
   const candidateInterval = absInterval(candidate);
   if (!candidateInterval || wanted.length === 0) return;
+  // Only nearby dates can overlap (a booking runs into the next day at most),
+  // so read 3 days either side through the date index, not the whole table.
+  const dayMs = Date.parse(candidate.booking_date.slice(0, 10));
+  const near = (offset: number) =>
+    localDateStr(new Date(dayMs + offset * 86_400_000));
+  const rows = await db.turf_bookings
+    .where("booking_date")
+    .between(near(-3), `${near(3)}\uffff`, true, true)
+    .toArray();
+  const held = resolveCourtIds(rows, totalCourts);
   for (const existing of rows) {
     if (existing.id === excludeId || isCancelled(existing)) continue;
     const existingInterval = absInterval(existing);

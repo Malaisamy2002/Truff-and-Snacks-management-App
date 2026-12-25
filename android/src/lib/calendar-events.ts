@@ -69,36 +69,30 @@ function addOccurrenceIso(
   p.d = day0.getUTCDate();
   return isoFromStoredLocal(p);
 }
+// Building an Intl formatter is far slower than using one, so share it.
+const IST_PARTS = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Kolkata",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
 export function addOccurrence(
   base: Date,
   repeat: CalendarEventRow["repeat"],
   n: number,
 ) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(base);
+  const parts = IST_PARTS.formatToParts(base);
   const get = (type: string) =>
     parts.find((p) => p.type === type)?.value ?? "00";
   const wallClockIso = `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}:${get("second")}.000+05:30`;
   return new Date(addOccurrenceIso(wallClockIso, repeat, n));
 }
 export function istDateTimeInput(iso: string) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date(iso));
+  const parts = IST_PARTS.formatToParts(new Date(iso));
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
   return {
     date: `${get("year")}-${get("month")}-${get("day")}`,
@@ -136,6 +130,16 @@ export function latestOccurrenceOnOrBefore(
   const d = addOccurrence(base, repeat, lo);
   return d <= to ? d : null;
 }
+/** An index safely at or before the first occurrence on/after `target`. */
+function skipAhead(
+  base: Date,
+  repeat: CalendarEventRow["repeat"],
+  target: Date,
+) {
+  const days = (target.getTime() - base.getTime()) / 86_400_000;
+  const perStep = { none: 1, daily: 1, weekly: 7, monthly: 31, yearly: 366 };
+  return Math.max(0, Math.floor(days / perStep[repeat]) - 2);
+}
 export function occurrencesBetween(
   row: CalendarEventRow,
   from: Date,
@@ -151,8 +155,8 @@ export function occurrencesBetween(
     : 0;
   const searchFrom = new Date(from.getTime() - duration);
   const out: Date[] = [];
-  let n = 0;
-  let d = base;
+  let n = skipAhead(base, row.repeat, searchFrom);
+  let d = n ? addOccurrence(base, row.repeat, n) : base;
   while (d < searchFrom && n < 100000) {
     n++;
     d = addOccurrence(base, row.repeat, n);
@@ -188,6 +192,8 @@ export function useCalendarEvents(
       includeOverdueReminders,
     ],
     initialData: [],
+    // The empty seed is stale, so IndexedDB is read at once (not after 60s).
+    initialDataUpdatedAt: 0,
     queryFn: async () => {
       const fromIso = from.toISOString(),
         toIso = to.toISOString();

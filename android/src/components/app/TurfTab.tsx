@@ -1,6 +1,13 @@
 import { isCancelled, isLive } from "@/lib/bill-state";
 import { savedCourtText } from "@/lib/court-text";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -1152,6 +1159,365 @@ export function TurfTab({
     cancelEdit();
   };
 
+  // The two card lists are rebuilt only when their data changes, so typing in
+  // the booking form no longer redraws every card.
+  const startEditRef = useRef(startEdit);
+  useLayoutEffect(() => {
+    startEditRef.current = startEdit;
+  });
+  const { mutate: updateBooking, isPending: isUpdating } = update;
+  const { mutate: moveToTab, isPending: isMoving } = moveBookingToTab;
+  const { mutate: deleteBooking } = del;
+  const dueCards = useMemo(
+    () =>
+      visibleDues.map((b) => {
+        const due = bookingDue(b, tabEntries);
+        return (
+          <div
+            key={b.id}
+            className="frost-soft lift space-y-2 rounded-xl border p-3"
+          >
+            <div className="text-sm">
+              <p className="font-medium">
+                {b.customer_name} · {b.booking_no}
+              </p>
+              <p className="stat-value text-destructive">Due {money(due)}</p>
+            </div>
+            {/* Paid · Cash / Paid · UPI / Split / Part payment —
+                                the same one-tap controls as the booking cards
+                                and the Bills list, each ending in the registered
+                                "Confirm payment" pop-up. */}
+            <TurfQuickPayRow booking={b} placement="dues" />
+            {/* Moves the outstanding balance onto the customer's running tab as a
+                      Turf charge and clears it off the booking, so the same rupee is
+                      never owed in both places. */}
+            <Button
+              size="sm"
+              variant="ghost"
+              className="w-full justify-center text-primary"
+              disabled={isMoving || isUpdating}
+              onClick={() => {
+                if (!b.customer_name?.trim()) {
+                  toast.error(
+                    "This booking has no customer name to open a tab for",
+                  );
+                  return;
+                }
+                setConfirmMove({
+                  name: b.customer_name,
+                  run: () =>
+                    moveToTab(
+                      {
+                        bookingId: b.id,
+                        customerName: b.customer_name,
+                        phone: b.phone,
+                        amount: due,
+                        bookingNo: b.booking_no,
+                        bookingDate: b.booking_date,
+                        grossTotal: bookingGrossTotal(b),
+                        status: "Completed",
+                      },
+                      {
+                        onSuccess: () =>
+                          toast.success(
+                            `${money(due)} put on ${b.customer_name}'s tab`,
+                          ),
+                        onError: (e) => toast.error(errorMessage(e)),
+                      },
+                    ),
+                });
+              }}
+            >
+              <NotebookPen className="mr-1 h-4 w-4" /> Put balance on tab
+            </Button>
+          </div>
+        );
+      }),
+    [visibleDues, tabEntries, isUpdating, isMoving, moveToTab],
+  );
+  const bookingCards = useMemo(
+    () =>
+      pageBookings.map((b) => {
+        // Derived once per booking-list refresh, not once per
+        // collect-input keystroke.
+        const rowState = pageBookingStates.get(b.id) ?? {
+          paid: 0,
+          due: 0,
+          moved: false,
+          onDues: 0,
+          dueNo: null,
+          paymentState: derivePaymentState({
+            paid: 0,
+            due: 0,
+            moved: false,
+          }),
+        };
+        const { paid, due, moved, paymentState, onDues, dueNo } = rowState;
+        // Display only: advance vs remaining, split pay, and
+        // "Turf only" — derived from the payment rows.
+        const breakdown = bookingPaymentBreakdown(
+          b,
+          paymentsByBooking.get(b.id) ?? [],
+          tabEntries,
+        );
+        return (
+          <div
+            key={b.id}
+            className={cn(
+              "frost-soft lift rounded-xl border p-3 text-sm",
+              moved && "border-dashed saturate-50",
+            )}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2 font-semibold">
+                  <span>
+                    {b.booking_no} · {b.customer_name}
+                  </span>
+                  {moved ? (
+                    <Badge variant="secondary">Moved to dues · {dueNo}</Badge>
+                  ) : (
+                    (() => {
+                      const state = bookingStateLabel(
+                        b,
+                        tabEntries,
+                        b.merged_into_bill_id
+                          ? invoiceNoById.get(b.merged_into_bill_id)
+                          : null,
+                      );
+                      return state ? (
+                        <Badge variant="outline">{state}</Badge>
+                      ) : null;
+                    })()
+                  )}
+                  {breakdown.kind === "Turf only" && (
+                    <Badge variant="secondary">Turf only</Badge>
+                  )}
+                </div>
+
+                <p className="text-muted-foreground">
+                  {formatDMY(b.booking_date)}
+                  {b.start_time && b.end_time
+                    ? ` · ${b.start_time}–${b.end_time}`
+                    : ""}{" "}
+                  · {b.slot_name} · {hoursLabel(b.hours)} × {b.courts ?? 1}{" "}
+                  court × {money(b.rate_per_hour)}
+                  {savedCourtText(b) ? ` · ${savedCourtText(b)}` : ""}
+                </p>
+                {(b.snacks ?? []).length > 0 && (
+                  <ul className="mt-1 text-muted-foreground">
+                    {b.snacks.map((it, i) => (
+                      <li key={i}>
+                        🍿 {it.item_name} · {it.qty} × {money(it.unit_price)} ={" "}
+                        {money(it.amount)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p>
+                  Total {money(bookingGrossTotal(b))}
+                  {b.snacks_total > 0 && (
+                    <span className="text-muted-foreground">
+                      {" "}
+                      · snacks {money(b.snacks_total)}
+                    </span>
+                  )}
+                  {b.discount > 0 && (
+                    <span className="text-muted-foreground">
+                      {" "}
+                      · discount {money(b.discount)}
+                    </span>
+                  )}{" "}
+                  · Paid {money(paid)}
+                  {due > 0 && (
+                    <span className="text-destructive">
+                      {" "}
+                      · Due {money(due)}
+                    </span>
+                  )}
+                  {moved && (
+                    <span className="text-muted-foreground">
+                      {" "}
+                      · {money(onDues)} on dues
+                    </span>
+                  )}
+                </p>
+                {breakdown.note && (
+                  <p className="text-xs text-muted-foreground">
+                    {breakdown.note}
+                  </p>
+                )}
+                {breakdown.splitUsed && (
+                  <p className="text-xs text-muted-foreground">
+                    Split pay
+                    {breakdown.advanceSplit &&
+                      ` · Advance ${breakdown.advanceSplit}`}
+                    {breakdown.balanceSplit &&
+                      ` · Balance ${breakdown.balanceSplit}`}
+                    {!breakdown.balanceSplit &&
+                      !breakdown.advanceSplit &&
+                      ` · ${breakdown.splitDetail}`}
+                  </p>
+                )}
+                {moved && (
+                  <p className="text-xs text-muted-foreground">
+                    This balance now sits on {b.customer_name}'s tab — collect
+                    it from Outstanding so the same money isn't counted twice.
+                  </p>
+                )}
+                {b.merged_into_bill_id && (
+                  <p className="text-xs text-muted-foreground">
+                    Now billed via the Bills tab — the total above is history
+                    only; don't count it again when adding up revenue here.
+                  </p>
+                )}
+
+                {b.notes && (
+                  <p className="mt-1 text-muted-foreground italic">{b.notes}</p>
+                )}
+              </div>
+              <div className="flex flex-col items-end gap-2">
+                <span
+                  className={cn(
+                    "rounded-full px-2 py-0.5 text-xs font-medium",
+                    b.status === "Confirmed" && "bg-primary/15 text-primary",
+                    b.status === "Arrived" &&
+                      "bg-warning/15 text-warning-foreground dark:text-warning",
+                    b.status === "Completed" && "bg-success/15 text-success",
+                    b.status === "Cancelled" &&
+                      "bg-destructive/15 text-destructive",
+                    b.status === "No-show" && "bg-muted text-muted-foreground",
+                  )}
+                >
+                  {b.status}
+                </span>
+                <Badge className={paymentStateBadgeClass(paymentState)}>
+                  {paymentStateLabel(
+                    paymentState,
+                    rowState.due + rowState.onDues,
+                  )}
+                </Badge>
+                {breakdown.status === "Remaining paid" && (
+                  <Badge variant="outline">Remaining paid</Badge>
+                )}
+                {b.merged_into_bill_id && (
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                    Merged into bill
+                  </span>
+                )}
+                <div className="flex flex-wrap justify-end gap-1">
+                  <RecordActionRow
+                    doc={bookingReceipt(b)}
+                    phone={b.phone}
+                    section={INVOICE_SECTIONS.turf}
+                    noun="booking receipt"
+                    size="touch"
+                  />
+                  {(() => {
+                    const due = Math.max(
+                      0,
+                      bookingGrossTotal(b) -
+                        bookingCashCollected(b, tabEntries),
+                    );
+                    return (
+                      due > 0 &&
+                      upiId &&
+                      !b.merged_into_bill_id &&
+                      isLive(b) && (
+                        <Button
+                          size="touch"
+                          variant="outline"
+                          aria-label="Pay via UPI"
+                          title="Pay via UPI"
+                          onClick={() => setQrFor({ b, amount: due })}
+                        >
+                          <QrCode className="h-4 w-4" />
+                        </Button>
+                      )
+                    );
+                  })()}
+                  <Button
+                    size="touch"
+                    variant="outline"
+                    aria-label="Reschedule booking"
+                    // Same guard as delete: a merged booking's
+                    // money now lives on its bill, and a moved
+                    // one has a live tab charge — rescheduling
+                    // either from here would desync data that's
+                    // now owned elsewhere.
+                    disabled={!!b.merged_into_bill_id || moved}
+                    onClick={() => startEditRef.current(b)}
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </Button>
+                  {isCancelled(b) &&
+                    b.is_refundable === true &&
+                    !b.refunded_at &&
+                    bookingRefundableAdvance(b, tabEntries) > 0 && (
+                      <RefundAdvanceButton
+                        booking={b}
+                        amount={bookingRefundableAdvance(b, tabEntries)}
+                      />
+                    )}
+                  {isLive(b) && !b.merged_into_bill_id && !moved && (
+                    <CancelBookingButton
+                      booking={b}
+                      onConfirm={(isRefundable) =>
+                        updateBooking(
+                          {
+                            id: b.id,
+                            status: "Cancelled",
+                            is_refundable: isRefundable,
+                          },
+                          {
+                            onSuccess: () =>
+                              toast.success(
+                                isRefundable
+                                  ? "Cancelled — advance marked refundable"
+                                  : "Cancelled — advance forfeited as revenue",
+                              ),
+                            onError: (e) => toast.error(errorMessage(e)),
+                          },
+                        )
+                      }
+                    />
+                  )}
+                  <ConfirmDeleteButton
+                    size="touch"
+                    disabled={!!b.merged_into_bill_id || moved}
+                    ariaLabel="Delete booking"
+                    title={`Delete booking ${b.booking_no}?`}
+                    description={`This permanently removes ${b.booking_no} for ${b.customer_name} and can't be undone.`}
+                    onConfirm={() =>
+                      deleteBooking(b.id, {
+                        onSuccess: () => toast.success("Deleted"),
+                        onError: (e) => toast.error(errorMessage(e)),
+                      })
+                    }
+                  />
+                </div>
+              </div>
+            </div>
+            {due > 0 && !moved && !b.merged_into_bill_id && isLive(b) && (
+              <div className="mt-3">
+                <TurfQuickPayRow booking={b} />
+              </div>
+            )}
+          </div>
+        );
+      }),
+    [
+      pageBookings,
+      pageBookingStates,
+      paymentsByBooking,
+      tabEntries,
+      invoiceNoById,
+      upiId,
+      updateBooking,
+      deleteBooking,
+    ],
+  );
+
   return (
     <div className="space-y-6">
       <SectionHeading
@@ -1265,75 +1631,7 @@ export function TurfTab({
                       label="Due bookings"
                       count={dues.length}
                     >
-                      {visibleDues.map((b) => {
-                        const due = bookingDue(b, tabEntries);
-                        return (
-                          <div
-                            key={b.id}
-                            className="frost-soft lift space-y-2 rounded-xl border p-3"
-                          >
-                            <div className="text-sm">
-                              <p className="font-medium">
-                                {b.customer_name} · {b.booking_no}
-                              </p>
-                              <p className="stat-value text-destructive">
-                                Due {money(due)}
-                              </p>
-                            </div>
-                            {/* Paid · Cash / Paid · UPI / Split / Part payment —
-                                the same one-tap controls as the booking cards
-                                and the Bills list, each ending in the registered
-                                "Confirm payment" pop-up. */}
-                            <TurfQuickPayRow booking={b} placement="dues" />
-                            {/* Moves the outstanding balance onto the customer's running tab as a
-                      Turf charge and clears it off the booking, so the same rupee is
-                      never owed in both places. */}
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="w-full justify-center text-primary"
-                              disabled={
-                                moveBookingToTab.isPending || update.isPending
-                              }
-                              onClick={() => {
-                                if (!b.customer_name?.trim()) {
-                                  toast.error(
-                                    "This booking has no customer name to open a tab for",
-                                  );
-                                  return;
-                                }
-                                setConfirmMove({
-                                  name: b.customer_name,
-                                  run: () =>
-                                    moveBookingToTab.mutate(
-                                      {
-                                        bookingId: b.id,
-                                        customerName: b.customer_name,
-                                        phone: b.phone,
-                                        amount: due,
-                                        bookingNo: b.booking_no,
-                                        bookingDate: b.booking_date,
-                                        grossTotal: bookingGrossTotal(b),
-                                        status: "Completed",
-                                      },
-                                      {
-                                        onSuccess: () =>
-                                          toast.success(
-                                            `${money(due)} put on ${b.customer_name}'s tab`,
-                                          ),
-                                        onError: (e) =>
-                                          toast.error(errorMessage(e)),
-                                      },
-                                    ),
-                                });
-                              }}
-                            >
-                              <NotebookPen className="mr-1 h-4 w-4" /> Put
-                              balance on tab
-                            </Button>
-                          </div>
-                        );
-                      })}
+                      {dueCards}
 
                       {dues.length > duesVisible && (
                         <Button
@@ -1557,305 +1855,7 @@ export function TurfTab({
                         No bookings yet.
                       </p>
                     )}
-                    {pageBookings.map((b) => {
-                      // Derived once per booking-list refresh, not once per
-                      // collect-input keystroke.
-                      const rowState = pageBookingStates.get(b.id) ?? {
-                        paid: 0,
-                        due: 0,
-                        moved: false,
-                        onDues: 0,
-                        dueNo: null,
-                        paymentState: derivePaymentState({
-                          paid: 0,
-                          due: 0,
-                          moved: false,
-                        }),
-                      };
-                      const { paid, due, moved, paymentState, onDues, dueNo } =
-                        rowState;
-                      // Display only: advance vs remaining, split pay, and
-                      // "Turf only" — derived from the payment rows.
-                      const breakdown = bookingPaymentBreakdown(
-                        b,
-                        paymentsByBooking.get(b.id) ?? [],
-                        tabEntries,
-                      );
-                      return (
-                        <div
-                          key={b.id}
-                          className={cn(
-                            "frost-soft lift rounded-xl border p-3 text-sm",
-                            moved && "border-dashed saturate-50",
-                          )}
-                        >
-                          <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2 font-semibold">
-                                <span>
-                                  {b.booking_no} · {b.customer_name}
-                                </span>
-                                {moved ? (
-                                  <Badge variant="secondary">
-                                    Moved to dues · {dueNo}
-                                  </Badge>
-                                ) : (
-                                  (() => {
-                                    const state = bookingStateLabel(
-                                      b,
-                                      tabEntries,
-                                      b.merged_into_bill_id
-                                        ? invoiceNoById.get(
-                                            b.merged_into_bill_id,
-                                          )
-                                        : null,
-                                    );
-                                    return state ? (
-                                      <Badge variant="outline">{state}</Badge>
-                                    ) : null;
-                                  })()
-                                )}
-                                {breakdown.kind === "Turf only" && (
-                                  <Badge variant="secondary">Turf only</Badge>
-                                )}
-                              </div>
-
-                              <p className="text-muted-foreground">
-                                {formatDMY(b.booking_date)}
-                                {b.start_time && b.end_time
-                                  ? ` · ${b.start_time}–${b.end_time}`
-                                  : ""}{" "}
-                                · {b.slot_name} · {hoursLabel(b.hours)} ×{" "}
-                                {b.courts ?? 1} court × {money(b.rate_per_hour)}
-                                {savedCourtText(b)
-                                  ? ` · ${savedCourtText(b)}`
-                                  : ""}
-                              </p>
-                              {(b.snacks ?? []).length > 0 && (
-                                <ul className="mt-1 text-muted-foreground">
-                                  {b.snacks.map((it, i) => (
-                                    <li key={i}>
-                                      🍿 {it.item_name} · {it.qty} ×{" "}
-                                      {money(it.unit_price)} ={" "}
-                                      {money(it.amount)}
-                                    </li>
-                                  ))}
-                                </ul>
-                              )}
-                              <p>
-                                Total {money(bookingGrossTotal(b))}
-                                {b.snacks_total > 0 && (
-                                  <span className="text-muted-foreground">
-                                    {" "}
-                                    · snacks {money(b.snacks_total)}
-                                  </span>
-                                )}
-                                {b.discount > 0 && (
-                                  <span className="text-muted-foreground">
-                                    {" "}
-                                    · discount {money(b.discount)}
-                                  </span>
-                                )}{" "}
-                                · Paid {money(paid)}
-                                {due > 0 && (
-                                  <span className="text-destructive">
-                                    {" "}
-                                    · Due {money(due)}
-                                  </span>
-                                )}
-                                {moved && (
-                                  <span className="text-muted-foreground">
-                                    {" "}
-                                    · {money(onDues)} on dues
-                                  </span>
-                                )}
-                              </p>
-                              {breakdown.note && (
-                                <p className="text-xs text-muted-foreground">
-                                  {breakdown.note}
-                                </p>
-                              )}
-                              {breakdown.splitUsed && (
-                                <p className="text-xs text-muted-foreground">
-                                  Split pay
-                                  {breakdown.advanceSplit &&
-                                    ` · Advance ${breakdown.advanceSplit}`}
-                                  {breakdown.balanceSplit &&
-                                    ` · Balance ${breakdown.balanceSplit}`}
-                                  {!breakdown.balanceSplit &&
-                                    !breakdown.advanceSplit &&
-                                    ` · ${breakdown.splitDetail}`}
-                                </p>
-                              )}
-                              {moved && (
-                                <p className="text-xs text-muted-foreground">
-                                  This balance now sits on {b.customer_name}'s
-                                  tab — collect it from Outstanding so the same
-                                  money isn't counted twice.
-                                </p>
-                              )}
-                              {b.merged_into_bill_id && (
-                                <p className="text-xs text-muted-foreground">
-                                  Now billed via the Bills tab — the total above
-                                  is history only; don't count it again when
-                                  adding up revenue here.
-                                </p>
-                              )}
-
-                              {b.notes && (
-                                <p className="mt-1 text-muted-foreground italic">
-                                  {b.notes}
-                                </p>
-                              )}
-                            </div>
-                            <div className="flex flex-col items-end gap-2">
-                              <span
-                                className={cn(
-                                  "rounded-full px-2 py-0.5 text-xs font-medium",
-                                  b.status === "Confirmed" &&
-                                    "bg-primary/15 text-primary",
-                                  b.status === "Arrived" &&
-                                    "bg-warning/15 text-warning-foreground dark:text-warning",
-                                  b.status === "Completed" &&
-                                    "bg-success/15 text-success",
-                                  b.status === "Cancelled" &&
-                                    "bg-destructive/15 text-destructive",
-                                  b.status === "No-show" &&
-                                    "bg-muted text-muted-foreground",
-                                )}
-                              >
-                                {b.status}
-                              </span>
-                              <Badge
-                                className={paymentStateBadgeClass(paymentState)}
-                              >
-                                {paymentStateLabel(
-                                  paymentState,
-                                  rowState.due + rowState.onDues,
-                                )}
-                              </Badge>
-                              {breakdown.status === "Remaining paid" && (
-                                <Badge variant="outline">Remaining paid</Badge>
-                              )}
-                              {b.merged_into_bill_id && (
-                                <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                                  Merged into bill
-                                </span>
-                              )}
-                              <div className="flex flex-wrap justify-end gap-1">
-                                <RecordActionRow
-                                  doc={bookingReceipt(b)}
-                                  phone={b.phone}
-                                  section={INVOICE_SECTIONS.turf}
-                                  noun="booking receipt"
-                                  size="touch"
-                                />
-                                {(() => {
-                                  const due = Math.max(
-                                    0,
-                                    bookingGrossTotal(b) -
-                                      bookingCashCollected(b, tabEntries),
-                                  );
-                                  return (
-                                    due > 0 &&
-                                    upiId &&
-                                    !b.merged_into_bill_id &&
-                                    isLive(b) && (
-                                      <Button
-                                        size="touch"
-                                        variant="outline"
-                                        aria-label="Pay via UPI"
-                                        title="Pay via UPI"
-                                        onClick={() =>
-                                          setQrFor({ b, amount: due })
-                                        }
-                                      >
-                                        <QrCode className="h-4 w-4" />
-                                      </Button>
-                                    )
-                                  );
-                                })()}
-                                <Button
-                                  size="touch"
-                                  variant="outline"
-                                  aria-label="Reschedule booking"
-                                  // Same guard as delete: a merged booking's
-                                  // money now lives on its bill, and a moved
-                                  // one has a live tab charge — rescheduling
-                                  // either from here would desync data that's
-                                  // now owned elsewhere.
-                                  disabled={!!b.merged_into_bill_id || moved}
-                                  onClick={() => startEdit(b)}
-                                >
-                                  <Pencil className="h-4 w-4" />
-                                </Button>
-                                {isCancelled(b) &&
-                                  b.is_refundable === true &&
-                                  !b.refunded_at &&
-                                  bookingRefundableAdvance(b, tabEntries) >
-                                    0 && (
-                                    <RefundAdvanceButton
-                                      booking={b}
-                                      amount={bookingRefundableAdvance(
-                                        b,
-                                        tabEntries,
-                                      )}
-                                    />
-                                  )}
-                                {isLive(b) &&
-                                  !b.merged_into_bill_id &&
-                                  !moved && (
-                                    <CancelBookingButton
-                                      booking={b}
-                                      onConfirm={(isRefundable) =>
-                                        update.mutate(
-                                          {
-                                            id: b.id,
-                                            status: "Cancelled",
-                                            is_refundable: isRefundable,
-                                          },
-                                          {
-                                            onSuccess: () =>
-                                              toast.success(
-                                                isRefundable
-                                                  ? "Cancelled — advance marked refundable"
-                                                  : "Cancelled — advance forfeited as revenue",
-                                              ),
-                                            onError: (e) =>
-                                              toast.error(errorMessage(e)),
-                                          },
-                                        )
-                                      }
-                                    />
-                                  )}
-                                <ConfirmDeleteButton
-                                  size="touch"
-                                  disabled={!!b.merged_into_bill_id || moved}
-                                  ariaLabel="Delete booking"
-                                  title={`Delete booking ${b.booking_no}?`}
-                                  description={`This permanently removes ${b.booking_no} for ${b.customer_name} and can't be undone.`}
-                                  onConfirm={() =>
-                                    del.mutate(b.id, {
-                                      onSuccess: () => toast.success("Deleted"),
-                                      onError: (e) =>
-                                        toast.error(errorMessage(e)),
-                                    })
-                                  }
-                                />
-                              </div>
-                            </div>
-                          </div>
-                          {due > 0 &&
-                            !moved &&
-                            !b.merged_into_bill_id &&
-                            isLive(b) && (
-                              <div className="mt-3">
-                                <TurfQuickPayRow booking={b} />
-                              </div>
-                            )}
-                        </div>
-                      );
-                    })}
+                    {bookingCards}
                     {dateFilteredBookings.length > PAGE_SIZE && (
                       <div className="flex items-center justify-between pt-2">
                         <Button

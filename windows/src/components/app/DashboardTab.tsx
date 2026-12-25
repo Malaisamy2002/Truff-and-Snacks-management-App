@@ -5,7 +5,7 @@ import {
   moneyAxis,
   rupees,
 } from "@/lib/money";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { businessDateOf, businessMinutes } from "@/lib/time-slot-utils";
 import {
   Bar,
@@ -185,6 +185,34 @@ function ageBucket(dateIso: string): AgeBucket {
   if (ageDays >= 7) return "month";
   if (ageDays >= 1) return "week";
   return "today";
+}
+
+function CollectAmountInput({
+  saved,
+  due,
+  label,
+  onValue,
+}: {
+  saved: string | undefined;
+  due: number;
+  label: string;
+  onValue: (value: string) => void;
+}) {
+  const [typed, setTyped] = useState(saved);
+  return (
+    <Input
+      type="text"
+      inputMode="decimal"
+      value={typed ?? due}
+      onChange={(e) => {
+        const value = cleanAmountInput(e.target.value);
+        setTyped(value);
+        onValue(value);
+      }}
+      className="h-8 w-20 px-2 text-xs"
+      aria-label={label}
+    />
+  );
 }
 
 export function DashboardTab() {
@@ -703,20 +731,16 @@ export function DashboardTab() {
   // Partial collection: each row can have its own in-progress amount, which
   // defaults to the full due (so a plain tap on Cash/UPI still settles it in
   // one go, matching the previous behaviour).
-  const [collectAmounts, setCollectAmounts] = useState<Record<string, string>>(
-    {},
-  );
-  const amountFor = (row: DueRow) => {
-    const raw = collectAmounts[row.key];
-    return raw === undefined ? row.due : raw;
-  };
+  // Typed amounts live in a ref, so typing redraws only its own box rather
+  // than the whole page. Bumping the version resets a box after collecting.
+  const collectAmounts = useRef<Record<string, string>>({});
+  const [amountVersion, setAmountVersion] = useState(0);
+  const amountFor = (row: DueRow) => collectAmounts.current[row.key] ?? row.due;
 
-  const clearCollectAmount = (row: DueRow) =>
-    setCollectAmounts((prev) => {
-      const next = { ...prev };
-      delete next[row.key];
-      return next;
-    });
+  const clearCollectAmount = (row: DueRow) => {
+    delete collectAmounts.current[row.key];
+    setAmountVersion((v) => v + 1);
+  };
 
   /** Records `entries` against the row's bill or booking as real payment
    * rows (lib/collect.ts). A row's `due` is that record's OWN due — part of
@@ -1265,18 +1289,14 @@ export function DashboardTab() {
                             <p className="text-sm font-bold text-destructive">
                               {money(row.due)}
                             </p>
-                            <Input
-                              type="text"
-                              inputMode="decimal"
-                              value={amountFor(row)}
-                              onChange={(e) =>
-                                setCollectAmounts((prev) => ({
-                                  ...prev,
-                                  [row.key]: cleanAmountInput(e.target.value),
-                                }))
-                              }
-                              className="h-8 w-20 px-2 text-xs"
-                              aria-label={`Amount to collect from ${row.label}`}
+                            <CollectAmountInput
+                              key={`${row.key}:${amountVersion}`}
+                              saved={collectAmounts.current[row.key]}
+                              due={row.due}
+                              label={`Amount to collect from ${row.label}`}
+                              onValue={(value) => {
+                                collectAmounts.current[row.key] = value;
+                              }}
                             />
                             <div className="flex gap-1">
                               {row.phone && (

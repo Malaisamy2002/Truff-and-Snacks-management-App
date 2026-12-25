@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Plus,
   Pencil,
@@ -650,6 +650,70 @@ export function ExpensesTab() {
       "Expenses",
       INVOICE_SECTIONS.expenses,
     );
+
+  // Rebuilt only when the listed expenses change, not on each keystroke.
+  const openReceiptRef = useRef(openReceipt);
+  useLayoutEffect(() => {
+    openReceiptRef.current = openReceipt;
+  });
+  const { mutate: removeExpense } = deleteExpense;
+  const expenseCards = useMemo(
+    () =>
+      pageExpenses.map((e) => {
+        const Icon = categoryIcon(e.category);
+        return (
+          <li
+            key={e.id}
+            className="frost-soft lift flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3"
+          >
+            <div className="flex min-w-0 flex-1 basis-40 items-center gap-3">
+              <span className="frost-well grid size-9 shrink-0 place-items-center rounded-xl border">
+                <Icon className="size-4 text-primary" />
+              </span>
+              <div className="min-w-0">
+                <p className="break-words text-sm font-medium">
+                  {e.expense_no ? `${e.expense_no} · ` : ""}
+                  {e.category}
+                  <span className="font-normal text-muted-foreground">
+                    {" "}
+                    · {e.business}
+                  </span>
+                </p>
+                <p className="break-words text-xs text-muted-foreground">
+                  {e.description || e.note || "—"} · {shortDate(e.spent_at)}
+                </p>
+              </div>
+            </div>
+            <div className="ml-auto flex shrink-0 items-center gap-1">
+              <span className="stat-value text-sm">{money(e.amount)}</span>
+              {e.receipt_path && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-10"
+                  aria-label="View receipt"
+                  onClick={() =>
+                    openReceiptRef.current(e.receipt_path!, e.expense_no)
+                  }
+                >
+                  <ImageIcon className="size-4" />
+                </Button>
+              )}
+              <ConfirmDeleteButton
+                size="icon"
+                className="size-10 text-destructive"
+                ariaLabel="Delete expense"
+                title={`Delete this ${e.category.toLowerCase()} expense?`}
+                description={`This permanently removes the ${money(e.amount)} expense from ${shortDate(e.spent_at)} and can't be undone.`}
+                onConfirm={() => removeExpense(e.id)}
+              />
+            </div>
+            <ExpenseActions e={e} />
+          </li>
+        );
+      }),
+    [pageExpenses, removeExpense],
+  );
 
   return (
     <div className="space-y-6">
@@ -1409,67 +1473,7 @@ export function ExpensesTab() {
                           No expenses logged.
                         </p>
                       ) : (
-                        <ul className="space-y-2">
-                          {pageExpenses.map((e) => {
-                            const Icon = categoryIcon(e.category);
-                            return (
-                              <li
-                                key={e.id}
-                                className="frost-soft lift flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3"
-                              >
-                                <div className="flex min-w-0 flex-1 basis-40 items-center gap-3">
-                                  <span className="frost-well grid size-9 shrink-0 place-items-center rounded-xl border">
-                                    <Icon className="size-4 text-primary" />
-                                  </span>
-                                  <div className="min-w-0">
-                                    <p className="break-words text-sm font-medium">
-                                      {e.expense_no ? `${e.expense_no} · ` : ""}
-                                      {e.category}
-                                      <span className="font-normal text-muted-foreground">
-                                        {" "}
-                                        · {e.business}
-                                      </span>
-                                    </p>
-                                    <p className="break-words text-xs text-muted-foreground">
-                                      {e.description || e.note || "—"} ·{" "}
-                                      {shortDate(e.spent_at)}
-                                    </p>
-                                  </div>
-                                </div>
-                                <div className="ml-auto flex shrink-0 items-center gap-1">
-                                  <span className="stat-value text-sm">
-                                    {money(e.amount)}
-                                  </span>
-                                  {e.receipt_path && (
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="size-10"
-                                      aria-label="View receipt"
-                                      onClick={() =>
-                                        openReceipt(
-                                          e.receipt_path!,
-                                          e.expense_no,
-                                        )
-                                      }
-                                    >
-                                      <ImageIcon className="size-4" />
-                                    </Button>
-                                  )}
-                                  <ConfirmDeleteButton
-                                    size="icon"
-                                    className="size-10 text-destructive"
-                                    ariaLabel="Delete expense"
-                                    title={`Delete this ${e.category.toLowerCase()} expense?`}
-                                    description={`This permanently removes the ${money(e.amount)} expense from ${shortDate(e.spent_at)} and can't be undone.`}
-                                    onConfirm={() => deleteExpense.mutate(e.id)}
-                                  />
-                                </div>
-                                <ExpenseActions e={e} />
-                              </li>
-                            );
-                          })}
-                        </ul>
+                        <ul className="space-y-2">{expenseCards}</ul>
                       )}
                       {dateFilteredExpenses.length > EXPENSES_PAGE_SIZE && (
                         <div className="flex items-center justify-between gap-2 pt-3">
