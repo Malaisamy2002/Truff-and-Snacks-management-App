@@ -1,3 +1,4 @@
+import { isStaff } from "@/lib/auth/permissions";
 import {
   CalendarPlus,
   Cookie,
@@ -36,7 +37,7 @@ export function QuickActionsCard() {
     <section className="space-y-3">
       <LayoutParts sectionId="home.quick-actions" className="space-y-3">
         <LayoutPart id="home.quick-actions.heading">
-          <SectionHeading eyebrow="GET STARTED" title="Quick actions" />
+          <SectionHeading eyebrow="Get started" title="Quick actions" />
         </LayoutPart>
         <LayoutPart id="home.quick-actions.buttons">
           <Card className="frost">
@@ -48,7 +49,7 @@ export function QuickActionsCard() {
                     key={a.id}
                     type="button"
                     onClick={() => goToTab(a.tab)}
-                    className="frost-soft lift flex flex-col items-center gap-2 rounded-xl border p-4 text-sm font-medium transition-all hover:border-primary/40"
+                    className="frost-soft lift flex flex-col items-center gap-2 rounded-xl border p-4 text-sm font-medium transition-[color,background-color,border-color,box-shadow,opacity,transform] hover:border-primary/40"
                   >
                     <span className="grid size-10 place-items-center rounded-full bg-primary/10 text-primary">
                       <Icon className="h-5 w-5" />
@@ -57,7 +58,7 @@ export function QuickActionsCard() {
                   </button>
                 );
               })}
-              <DailyTableShortcut />
+              {!isStaff() && <DailyTableShortcut />}
             </CardContent>
           </Card>
         </LayoutPart>

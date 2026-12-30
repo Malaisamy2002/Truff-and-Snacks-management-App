@@ -1,3 +1,4 @@
+import { requireOwner } from "@/lib/auth/permissions";
 import {
   db,
   table,
@@ -3159,6 +3160,7 @@ export async function restoreBackup(
     signal?: AbortSignal;
   } = {},
 ) {
+  requireOwner();
   const op = beginOp("local-restore", "Restoring local backup");
   try {
     const result = await restoreBackupWithLock(backup, mode, opts);

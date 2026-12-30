@@ -1,5 +1,6 @@
+import { isStaff } from "@/lib/auth/permissions";
 import { useState, type ReactNode } from "react";
-import { Trash2, type LucideIcon } from "lucide-react";
+import { Trash2, type LucideIcon, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -54,12 +55,18 @@ export function ConfirmDeleteButton({
       <Button
         variant="ghost"
         size={size}
-        className={className}
+        className={`relative ${className ?? ""}`}
         aria-label={ariaLabel}
         disabled={disabled}
         onClick={() => setOpen(true)}
       >
         <Icon className={iconClassName} />
+        {isStaff() && (
+          <Lock
+            aria-label="Needs Owner approval"
+            className="absolute right-0.5 top-0.5 !size-2.5"
+          />
+        )}
       </Button>
       <AlertDialog open={open} onOpenChange={setOpen}>
         <AlertDialogContent>

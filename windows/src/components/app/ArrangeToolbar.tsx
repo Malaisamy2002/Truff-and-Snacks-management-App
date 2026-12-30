@@ -159,7 +159,7 @@ export function ArrangeToolbar() {
 
           {/* Row 2 — tab visibility chips */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+            <span className="shrink-0 text-[11px] font-semibold text-muted-foreground">
               Tabs
             </span>
             {tabs.map((t) => {

@@ -1,3 +1,4 @@
+import { isStaff } from "@/lib/auth/permissions";
 import { isCancelled, isLive, pendingAmount } from "@/lib/bill-state";
 import { saleMoneyAtStake, useVoidSnackSale } from "@/lib/cancel-flows";
 import { MoneyDecisionDialog } from "./MoneyDecisionDialog";
@@ -265,9 +266,11 @@ export function SnackSalesList() {
                       selectedDate={saleDate}
                       onSelectDate={setSaleDate}
                     />
-                    <Button size="sm" variant="outline" onClick={exportSales}>
-                      <Download className="mr-1 h-4 w-4" /> Excel
-                    </Button>
+                    {!isStaff() && (
+                      <Button size="sm" variant="outline" onClick={exportSales}>
+                        <Download className="mr-1 h-4 w-4" /> Excel
+                      </Button>
+                    )}
                   </div>
                 }
               />

@@ -1,3 +1,4 @@
+import { ownerOnly, requireOwner } from "@/lib/auth/permissions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bolt,
@@ -162,6 +163,7 @@ export function useAddRecurringExpense() {
       amount: number;
       day_of_month: number;
     }) => {
+      requireOwner();
       await db.recurring_expenses.add({
         id: newId(),
         ...payload,
@@ -189,9 +191,9 @@ export function useToggleRecurringExpense() {
 export function useDeleteRecurringExpense() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: ownerOnly(async (id: string) => {
       await db.recurring_expenses.delete(id);
-    },
+    }, "Delete a repeating expense"),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["recurring_expenses"] }),
   });
 }

@@ -116,11 +116,11 @@ export function DailyTableSummaryPanel() {
                 : "bg-card"
             }`}
           >
-            <div className="text-[10px] font-bold text-muted-foreground">
+            <div className="text-[10px] font-semibold text-muted-foreground">
               {h.label}
             </div>
             <div
-              className={`break-all font-mono text-base font-bold tabular-nums ${
+              className={`break-all font-mono text-base font-semibold tabular-nums ${
                 h.negative
                   ? "text-red-700 dark:text-red-400"
                   : "text-indigo-900 dark:text-indigo-100"
@@ -133,7 +133,7 @@ export function DailyTableSummaryPanel() {
       </ul>
 
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
-        <span className="font-bold">{TABLE_TITLE}</span>
+        <span className="font-semibold">{TABLE_TITLE}</span>
         <span className="text-xs text-muted-foreground">
           {countsText(table.counts)}
         </span>
@@ -145,7 +145,7 @@ export function DailyTableSummaryPanel() {
               {COLUMN_HEADERS.map((h, i) => (
                 <th
                   key={h}
-                  className={`border border-border px-2 py-1.5 font-bold ${i === 0 || i === 6 ? "text-left" : "text-right"}`}
+                  className={`border border-border px-2 py-1.5 font-semibold ${i === 0 || i === 6 ? "text-left" : "text-right"}`}
                 >
                   {h}
                 </th>
@@ -181,7 +181,7 @@ export function DailyTableSummaryPanel() {
                 ))}
               </tr>
             ))}
-            <tr className="bg-amber-200/80 font-bold text-foreground dark:bg-amber-500/30">
+            <tr className="bg-amber-200/80 font-semibold text-foreground dark:bg-amber-500/30">
               {totalCells(table.totals).map((c, i) => (
                 <td
                   key={i}
@@ -197,7 +197,7 @@ export function DailyTableSummaryPanel() {
 
       <div className="overflow-x-auto rounded-md border-2 border-indigo-900/80 bg-card">
         <table className="w-full min-w-[420px] border-collapse text-xs tabular-nums">
-          <caption className="p-1.5 text-left text-sm font-bold">
+          <caption className="p-1.5 text-left text-sm font-semibold">
             EXPENSES
           </caption>
           <thead>
@@ -205,7 +205,7 @@ export function DailyTableSummaryPanel() {
               {EXPENSE_HEADERS.map((h, i) => (
                 <th
                   key={h}
-                  className={`border border-border px-2 py-1.5 font-bold ${i === 2 ? "text-right" : "text-left"}`}
+                  className={`border border-border px-2 py-1.5 font-semibold ${i === 2 ? "text-right" : "text-left"}`}
                 >
                   {h}
                 </th>
@@ -227,7 +227,7 @@ export function DailyTableSummaryPanel() {
               <tr key={e.key}>
                 <td className="border border-border px-2 py-1.5">
                   {e.description}{" "}
-                  <span className="rounded border px-1 text-[10px] font-bold text-muted-foreground">
+                  <span className="rounded border px-1 text-[10px] font-semibold text-muted-foreground">
                     {e.tag}
                   </span>
                 </td>
@@ -240,7 +240,7 @@ export function DailyTableSummaryPanel() {
               </tr>
             ))}
             {table.expenseList.length > 0 && (
-              <tr className="bg-amber-200/80 font-bold dark:bg-amber-500/30">
+              <tr className="bg-amber-200/80 font-semibold dark:bg-amber-500/30">
                 <td className="border border-border px-2 py-1.5" colSpan={2}>
                   {EXPENSE_LABELS.total}
                 </td>

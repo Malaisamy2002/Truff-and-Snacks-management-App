@@ -63,7 +63,7 @@ export function BillingSettingsCard() {
 
   return (
     <section className="space-y-3">
-      <SectionHeading eyebrow="BILLING" title="Billing & GST" icon={Receipt} />
+      <SectionHeading eyebrow="Billing" title="Billing & GST" icon={Receipt} />
       <Card className="frost">
         <CardContent className="space-y-4 p-4">
           <SettingsSwitchRow

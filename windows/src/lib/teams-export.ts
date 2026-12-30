@@ -1,3 +1,4 @@
+import { requireOwner } from "@/lib/auth/permissions";
 import { toast } from "sonner";
 import { localDateStr } from "./utils";
 import { db } from "./localdb";
@@ -202,6 +203,7 @@ export async function exportTeams(
   profile: TeamExportProfile = "full",
   selectedCustomerIds?: readonly string[],
 ): Promise<boolean> {
+  requireOwner();
   const ids =
     scope === "selected" ? new Set(selectedCustomerIds ?? []) : undefined;
   const rows = await loadTeamExportRows(ids);

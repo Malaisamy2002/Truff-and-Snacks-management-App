@@ -1,3 +1,4 @@
+import { ownerOnly, requireOwner } from "@/lib/auth/permissions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   db,
@@ -105,6 +106,7 @@ export function investmentsToExportRows(
 export async function exportInvestmentsToExcel(
   rows?: InvestmentRow[],
 ): Promise<boolean> {
+  requireOwner();
   const source =
     rows ?? (await db.investments.toArray()).filter((row) => !row.deleted_at);
   return exportWorkbook(
@@ -208,11 +210,14 @@ export function useSaveInvestment() {
 export function useDeleteInvestment() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (row: InvestmentRow) =>
-      db.investments.update(row.id, {
-        deleted_at: nowIso(),
-        updated_at: nowIso(),
-      }),
+    mutationFn: ownerOnly(
+      async (row: InvestmentRow) =>
+        db.investments.update(row.id, {
+          deleted_at: nowIso(),
+          updated_at: nowIso(),
+        }),
+      "Delete an investment",
+    ),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["investments"] });
       // Same as save: a deleted investment must leave the dashboard totals.

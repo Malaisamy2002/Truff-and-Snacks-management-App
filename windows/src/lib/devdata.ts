@@ -1,3 +1,4 @@
+import { requireOwner } from "@/lib/auth/permissions";
 import { db, DATA_TABLES, nowIso, resyncCounters, table } from "./localdb";
 import { writeBackupPassphrase } from "./backup-passphrase";
 import { clearBulkImportCursor } from "./receipts-import";
@@ -34,6 +35,7 @@ export async function clearTestData() {
  * backup first.
  */
 export async function clearAllData() {
+  requireOwner();
   const receiptPaths: string[] = isDesktop()
     ? ((await db.receipts.toCollection().primaryKeys()) as string[])
     : [];

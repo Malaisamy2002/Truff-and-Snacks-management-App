@@ -61,7 +61,7 @@ export function ItemPerformanceCard({
   return (
     <section className="space-y-3">
       <SectionHeading
-        eyebrow="SNACKS"
+        eyebrow="Snacks"
         title="Best & slow items"
         icon={Sparkles}
       />

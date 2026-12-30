@@ -1,3 +1,4 @@
+import { isStaff } from "@/lib/auth/permissions";
 import { AlertCircle, MessageCircle } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -49,7 +50,7 @@ export function DuesFocusCard({
   return (
     <section className="space-y-3">
       <SectionHeading
-        eyebrow="MONEY OWED"
+        eyebrow="Money owed"
         title="Pending money"
         hint="Oldest money first"
         icon={AlertCircle}
@@ -108,7 +109,7 @@ export function DuesFocusCard({
                       {row.sub}
                     </p>
                   </div>
-                  <p className="text-sm font-bold text-destructive">
+                  <p className="text-sm font-semibold text-destructive">
                     {money(row.due)}
                   </p>
                   {row.phone && (
@@ -127,10 +128,12 @@ export function DuesFocusCard({
             </div>
           )}
 
-          <p className="text-[11px] text-muted-foreground">
-            Collected today — cash {money(cashCollected)} · online{" "}
-            {money(onlineCollected)}
-          </p>
+          {!isStaff() && (
+            <p className="text-[11px] text-muted-foreground">
+              Collected today — cash {money(cashCollected)} · online{" "}
+              {money(onlineCollected)}
+            </p>
+          )}
         </CardContent>
       </Card>
     </section>

@@ -65,7 +65,7 @@ export function DailyTableShortcut() {
         disabled={busy}
         aria-busy={busy}
         onClick={openChooser}
-        className="flex flex-col items-center gap-1 rounded-xl bg-green-700 p-4 text-sm font-semibold text-white transition-all hover:bg-green-800 disabled:opacity-70"
+        className="flex flex-col items-center gap-1 rounded-xl bg-green-700 p-4 text-sm font-semibold text-white transition-[color,background-color,border-color,box-shadow,opacity,transform] hover:bg-green-800 disabled:opacity-70"
       >
         <span className="grid size-10 place-items-center rounded-full bg-white/20">
           {busy ? (

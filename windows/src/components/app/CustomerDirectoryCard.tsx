@@ -575,7 +575,7 @@ export function CustomerDirectoryCard() {
   return (
     <section className="space-y-3">
       <SectionHeading
-        eyebrow="CUSTOMERS"
+        eyebrow="Customers"
         title="Customer database"
         icon={Users}
         action={

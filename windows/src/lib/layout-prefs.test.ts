@@ -36,6 +36,7 @@ describe("normalizeLayout after the registry change", () => {
     "settings.snack-items",
     "settings.billing",
     "settings.bills-printing",
+    "settings.users",
     "settings.whatsapp",
     "settings.snack-combos",
     "settings.monthly-report",

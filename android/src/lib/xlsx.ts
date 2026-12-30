@@ -1,3 +1,4 @@
+import { requireOwner } from "@/lib/auth/permissions";
 import type ExcelJS from "exceljs";
 import { toast } from "sonner";
 import {
@@ -66,6 +67,7 @@ export async function exportWorkbook(
   section?: InvoiceSection,
   meta?: ExportMeta,
 ): Promise<boolean> {
+  requireOwner();
   const { default: ExcelJSRuntime } = await import("exceljs");
   const info = meta ?? defaultMeta();
   const build = async (extra: SheetSpec[]) => {

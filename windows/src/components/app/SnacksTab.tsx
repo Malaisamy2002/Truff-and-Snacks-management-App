@@ -490,7 +490,7 @@ export function SnacksTab({
   return (
     <div className="space-y-6">
       <SectionHeading
-        eyebrow="SELL"
+        eyebrow="Sell"
         title="Sell snacks"
         hint="Quick-add from the catalogue, bill, stock and sales — all in one place"
         icon={Cookie}
@@ -1051,7 +1051,7 @@ export function SnacksTab({
        * code path. */}
       {cart.length > 0 && !arranging && (
         <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom)+0.5rem)] z-30 flex justify-center px-3 md:inset-x-auto md:right-6 md:bottom-6 md:px-0">
-          <div className="chrome-solid lift flex w-full max-w-md items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 shadow-lg md:w-auto md:min-w-[24rem]">
+          <div className="chrome-solid lift flex w-full max-w-md items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 shadow-md md:w-auto md:min-w-[24rem]">
             <button
               type="button"
               className="flex min-w-0 flex-col items-start text-left"
@@ -1062,7 +1062,7 @@ export function SnacksTab({
                 })
               }
             >
-              <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
+              <span className="text-[11px] text-muted-foreground">
                 {cart.length} item{cart.length === 1 ? "" : "s"} in cart
               </span>
               <span className="stat-value text-base font-semibold">

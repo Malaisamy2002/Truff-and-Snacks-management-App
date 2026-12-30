@@ -1,3 +1,4 @@
+import { isStaff } from "@/lib/auth/permissions";
 import { isCancelled, isLive } from "@/lib/bill-state";
 import { savedCourtText } from "@/lib/court-text";
 import {
@@ -46,7 +47,7 @@ import {
   LayoutPart,
   LayoutParts,
 } from "./LayoutSection";
-import { bookingGrossTotal, formatDMY, money } from "@/lib/biz";
+import { bookingGrossTotal, formatDMY, freezeTax, money } from "@/lib/biz";
 import {
   nextSelection,
   slotsForSpan,
@@ -109,6 +110,7 @@ import {
   useTurfBookings,
   useTurfRates,
   useUpdateTurfBooking,
+  taxForEdit,
   useRefundBookingAdvance,
   rateForInterval,
   allowedIntervalsFor,
@@ -129,6 +131,7 @@ import {
   resolveCourtIds,
   effectiveRatePerHour,
   storedTurfAmount,
+  keptTurfAmount,
   turfPrice,
 } from "@/lib/courts";
 import {
@@ -684,10 +687,19 @@ export function TurfTab({
   ]);
 
   // Full hours at the hourly rate + a supported 30-minute remainder.
-  const turfAmount =
+  const todayPrice =
     rateRow && courts > 0
       ? turfPrice(priceForDuration(rateRow, bookedMinutes), courts)
       : 0;
+  // A rate change in Settings must not re-price a booking just because someone
+  // edits its notes, status or payment.
+  const editingRow = bookings.find((b) => b.id === editingId);
+  const keptPrice = keptTurfAmount(editingRow, {
+    slot_name: form.slot_name,
+    hours,
+    courts,
+  });
+  const turfAmount = keptPrice ?? todayPrice;
   const gross = turfAmount;
   // Whole rupee, same as turfAmount — the discount field is free-text, so a
   // typed "50.5" would otherwise carry paise into a saved booking.
@@ -696,7 +708,23 @@ export function TurfTab({
     gross,
   );
   const total = Math.max(0, gross - discountValue);
-  const balance = Math.max(0, total - rupees(form.advance_paid));
+  // Tax is on the booking amount; the advance comes off the taxed total. An
+  // edit that leaves the amount alone keeps the tax already on the booking.
+  const newTax = editingRow
+    ? taxForEdit(editingRow, {
+        ...editingRow,
+        turf_amount: turfAmount,
+        discount: discountValue,
+        snacks_total: 0,
+        total_amount: total,
+      })
+    : freezeTax(total);
+  const formTax = newTax ?? {
+    taxAmount: editingRow!.tax_amount!,
+    taxLines: editingRow!.tax_lines ?? [],
+    gross: total + editingRow!.tax_amount!,
+  };
+  const balance = Math.max(0, formTax.gross - rupees(form.advance_paid));
 
   const { data: tabEntries = [] } = useTabEntries();
   const { data: payments = [] } = usePayments();
@@ -987,6 +1015,17 @@ export function TurfTab({
       : undefined;
     // Whole rupee — same free-text-input concern as discountValue above.
     const advance = rupees(Number(form.advance_paid) || 0);
+    // Checked before asking how it was paid, so nobody takes money that will be
+    // refused. An older booking already over can still have its notes edited.
+    if (
+      advance > formTax.gross &&
+      advance > rupees(Number(original?.advance_paid) || 0)
+    ) {
+      toast.error(
+        `Advance ₹${advance} is more than the total ₹${formTax.gross}.`,
+      );
+      return;
+    }
 
     const basePayload = {
       customer_name: form.customer_name.trim(),
@@ -1521,7 +1560,7 @@ export function TurfTab({
   return (
     <div className="space-y-6">
       <SectionHeading
-        eyebrow="TURF"
+        eyebrow="Turf"
         title="Turf bookings"
         hint="Book slots, track dues and history"
         icon={Trophy}
@@ -1580,6 +1619,7 @@ export function TurfTab({
                 freeCourtsBySlot={freeCourtsBySlot}
                 activeRates={activeRates}
                 turfAmount={turfAmount}
+                priceKept={keptPrice !== null && keptPrice !== todayPrice}
                 gross={gross}
                 bookedMinutes={bookedMinutes}
                 hours={hours}
@@ -1589,6 +1629,8 @@ export function TurfTab({
                 notes={notes}
                 onNotesChange={setNotes}
                 total={total}
+                taxAmount={formTax.taxAmount}
+                taxLines={formTax.taxLines}
                 balance={balance}
                 onSubmit={submit}
                 submitting={create.isPending || update.isPending}
@@ -1674,150 +1716,155 @@ export function TurfTab({
                       selectedDate={bookingDate}
                       onSelectDate={setBookingDate}
                     />
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        exportToExcel(
-                          dateFilteredBookings.flatMap((b) => {
-                            const merged = !!b.merged_into_bill_id;
-                            const extra = turfBookingExportColumns(
-                              b,
-                              paymentsByBooking.get(b.id) ?? [],
-                              tabEntries,
-                            );
-                            const base = {
-                              "Booking ID": b.booking_no,
-                              Date: formatDMY(b.booking_date),
-                              Customer: b.customer_name,
-                              Phone: b.phone ?? "",
-                              Slot: b.slot_name,
-                              Time:
-                                b.start_time && b.end_time
-                                  ? `${b.start_time} - ${b.end_time}`
-                                  : "",
-                              Courts: b.courts,
-                              ...(totalCourts > 1
-                                ? {
-                                    "Court name": savedCourtText(b),
-                                  }
-                                : {}),
-                              Hours: b.hours,
-                              "Rate/hr": b.rate_per_hour,
-                              "Payment mode": receiptModeLabel(
-                                "turf_booking",
-                                b.id,
-                                b.payment_mode,
-                              ),
-                              Status: b.status,
-                              // Once merged, this booking's revenue lives on the Bill
-                              // instead (see Bills sheet) — money columns below are
-                              // zeroed so summing this sheet + the Bills sheet doesn't
-                              // count the same rupees twice. The row itself is kept so
-                              // the booking's history/occupancy record isn't lost.
-                              Merged: merged
-                                ? "Yes \u2014 see Bills sheet"
-                                : "No",
-                            };
-                            const rows: Record<string, string | number>[] = [
-                              {
-                                ...base,
-                                Type: "Turf",
-                                Item: `${b.slot_name} slot`,
-                                Qty: b.hours,
-                                // `??`, not `||` — see Finding #3: a genuinely
-                                // comped turf_amount of 0 must export as 0.
-                                Amount: merged ? 0 : storedTurfAmount(b),
-                                Discount: merged ? 0 : b.discount,
-                                "Grand total": merged
-                                  ? 0
-                                  : bookingGrossTotal(b),
-                                Advance: merged ? 0 : b.advance_paid,
-                                Balance: merged
-                                  ? 0
-                                  : Math.max(
-                                      0,
-                                      bookingGrossTotal(b) - b.advance_paid,
-                                    ),
-                                Notes: b.notes ?? "",
-                                // Money columns only on the Turf row so a SUM
-                                // over the sheet never counts them twice.
-                                "Advance (first payment)":
-                                  extra["Advance (first payment)"] ?? 0,
-                                "Advance - Cash": extra["Advance - Cash"] ?? 0,
-                                "Advance - Online":
-                                  extra["Advance - Online"] ?? 0,
-                                "Remaining collected":
-                                  extra["Remaining collected"] ?? 0,
-                                "Remaining collected - Cash":
-                                  extra["Remaining collected - Cash"] ?? 0,
-                                "Remaining collected - Online":
-                                  extra["Remaining collected - Online"] ?? 0,
-                                "Remaining collected on":
-                                  extra["Remaining collected on"] ?? "",
-                                "Remaining status":
-                                  extra["Remaining status"] ?? "",
-                                "Total collected - Cash":
-                                  extra["Total collected - Cash"] ?? 0,
-                                "Total collected - Online":
-                                  extra["Total collected - Online"] ?? 0,
-                                "Booking type": extra["Booking type"] ?? "",
-                                "Payment split": extra["Payment split"] ?? "",
-                                "Advance split": extra["Advance split"] ?? "",
-                                "Balance split": extra["Balance split"] ?? "",
-                                "Full payment split":
-                                  extra["Full payment split"] ?? "",
-                                "Split pay used": extra["Split pay used"] ?? "",
-                              },
-                            ];
-                            for (const it of b.snacks ?? []) {
-                              rows.push({
-                                ...base,
-                                Type: "Snack",
-                                Item: it.item_name,
-                                Qty: it.qty,
-                                Amount: merged ? 0 : it.amount,
-                                Discount: 0,
-                                "Grand total": merged
-                                  ? 0
-                                  : bookingGrossTotal(b),
-                                Advance: merged ? 0 : b.advance_paid,
-                                Balance: merged
-                                  ? 0
-                                  : Math.max(
-                                      0,
-                                      bookingGrossTotal(b) - b.advance_paid,
-                                    ),
-                                Notes: "",
-                                "Advance (first payment)": 0,
-                                "Advance - Cash": 0,
-                                "Advance - Online": 0,
-                                "Remaining collected": 0,
-                                "Remaining collected - Cash": 0,
-                                "Remaining collected - Online": 0,
-                                "Remaining collected on": "",
-                                "Remaining status": "",
-                                "Total collected - Cash": 0,
-                                "Total collected - Online": 0,
-                                "Booking type": extra["Booking type"] ?? "",
-                                "Payment split": extra["Payment split"] ?? "",
-                                "Advance split": extra["Advance split"] ?? "",
-                                "Balance split": extra["Balance split"] ?? "",
-                                "Full payment split":
-                                  extra["Full payment split"] ?? "",
-                                "Split pay used": extra["Split pay used"] ?? "",
-                              });
-                            }
-                            return rows;
-                          }),
-                          `turf-bookings-${sortSuffix(bookingSort.field, bookingSort.dir)}`,
-                          "Bookings",
-                          INVOICE_SECTIONS.turf,
-                        )
-                      }
-                    >
-                      <FileDown className="h-4 w-4" /> Excel
-                    </Button>
+                    {!isStaff() && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          exportToExcel(
+                            dateFilteredBookings.flatMap((b) => {
+                              const merged = !!b.merged_into_bill_id;
+                              const extra = turfBookingExportColumns(
+                                b,
+                                paymentsByBooking.get(b.id) ?? [],
+                                tabEntries,
+                              );
+                              const base = {
+                                "Booking ID": b.booking_no,
+                                Date: formatDMY(b.booking_date),
+                                Customer: b.customer_name,
+                                Phone: b.phone ?? "",
+                                Slot: b.slot_name,
+                                Time:
+                                  b.start_time && b.end_time
+                                    ? `${b.start_time} - ${b.end_time}`
+                                    : "",
+                                Courts: b.courts,
+                                ...(totalCourts > 1
+                                  ? {
+                                      "Court name": savedCourtText(b),
+                                    }
+                                  : {}),
+                                Hours: b.hours,
+                                "Rate/hr": b.rate_per_hour,
+                                "Payment mode": receiptModeLabel(
+                                  "turf_booking",
+                                  b.id,
+                                  b.payment_mode,
+                                ),
+                                Status: b.status,
+                                // Once merged, this booking's revenue lives on the Bill
+                                // instead (see Bills sheet) — money columns below are
+                                // zeroed so summing this sheet + the Bills sheet doesn't
+                                // count the same rupees twice. The row itself is kept so
+                                // the booking's history/occupancy record isn't lost.
+                                Merged: merged
+                                  ? "Yes \u2014 see Bills sheet"
+                                  : "No",
+                              };
+                              const rows: Record<string, string | number>[] = [
+                                {
+                                  ...base,
+                                  Type: "Turf",
+                                  Item: `${b.slot_name} slot`,
+                                  Qty: b.hours,
+                                  // `??`, not `||` — see Finding #3: a genuinely
+                                  // comped turf_amount of 0 must export as 0.
+                                  Amount: merged ? 0 : storedTurfAmount(b),
+                                  Discount: merged ? 0 : b.discount,
+                                  "Grand total": merged
+                                    ? 0
+                                    : bookingGrossTotal(b),
+                                  Advance: merged ? 0 : b.advance_paid,
+                                  Balance: merged
+                                    ? 0
+                                    : Math.max(
+                                        0,
+                                        bookingGrossTotal(b) - b.advance_paid,
+                                      ),
+                                  Notes: b.notes ?? "",
+                                  // Money columns only on the Turf row so a SUM
+                                  // over the sheet never counts them twice.
+                                  "Advance (first payment)":
+                                    extra["Advance (first payment)"] ?? 0,
+                                  "Advance - Cash":
+                                    extra["Advance - Cash"] ?? 0,
+                                  "Advance - Online":
+                                    extra["Advance - Online"] ?? 0,
+                                  "Remaining collected":
+                                    extra["Remaining collected"] ?? 0,
+                                  "Remaining collected - Cash":
+                                    extra["Remaining collected - Cash"] ?? 0,
+                                  "Remaining collected - Online":
+                                    extra["Remaining collected - Online"] ?? 0,
+                                  "Remaining collected on":
+                                    extra["Remaining collected on"] ?? "",
+                                  "Remaining status":
+                                    extra["Remaining status"] ?? "",
+                                  "Total collected - Cash":
+                                    extra["Total collected - Cash"] ?? 0,
+                                  "Total collected - Online":
+                                    extra["Total collected - Online"] ?? 0,
+                                  "Booking type": extra["Booking type"] ?? "",
+                                  "Payment split": extra["Payment split"] ?? "",
+                                  "Advance split": extra["Advance split"] ?? "",
+                                  "Balance split": extra["Balance split"] ?? "",
+                                  "Full payment split":
+                                    extra["Full payment split"] ?? "",
+                                  "Split pay used":
+                                    extra["Split pay used"] ?? "",
+                                },
+                              ];
+                              for (const it of b.snacks ?? []) {
+                                rows.push({
+                                  ...base,
+                                  Type: "Snack",
+                                  Item: it.item_name,
+                                  Qty: it.qty,
+                                  Amount: merged ? 0 : it.amount,
+                                  Discount: 0,
+                                  "Grand total": merged
+                                    ? 0
+                                    : bookingGrossTotal(b),
+                                  Advance: merged ? 0 : b.advance_paid,
+                                  Balance: merged
+                                    ? 0
+                                    : Math.max(
+                                        0,
+                                        bookingGrossTotal(b) - b.advance_paid,
+                                      ),
+                                  Notes: "",
+                                  "Advance (first payment)": 0,
+                                  "Advance - Cash": 0,
+                                  "Advance - Online": 0,
+                                  "Remaining collected": 0,
+                                  "Remaining collected - Cash": 0,
+                                  "Remaining collected - Online": 0,
+                                  "Remaining collected on": "",
+                                  "Remaining status": "",
+                                  "Total collected - Cash": 0,
+                                  "Total collected - Online": 0,
+                                  "Booking type": extra["Booking type"] ?? "",
+                                  "Payment split": extra["Payment split"] ?? "",
+                                  "Advance split": extra["Advance split"] ?? "",
+                                  "Balance split": extra["Balance split"] ?? "",
+                                  "Full payment split":
+                                    extra["Full payment split"] ?? "",
+                                  "Split pay used":
+                                    extra["Split pay used"] ?? "",
+                                });
+                              }
+                              return rows;
+                            }),
+                            `turf-bookings-${sortSuffix(bookingSort.field, bookingSort.dir)}`,
+                            "Bookings",
+                            INVOICE_SECTIONS.turf,
+                          )
+                        }
+                      >
+                        <FileDown className="h-4 w-4" /> Excel
+                      </Button>
+                    )}
                   </div>
                 </LayoutPart>
                 <LayoutPart id="turf.bookings.list" className="space-y-3">

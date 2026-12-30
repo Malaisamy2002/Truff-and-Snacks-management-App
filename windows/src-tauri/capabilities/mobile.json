@@ -9,7 +9,10 @@
     "dialog:default",
     {
       "identifier": "http:default",
-      "allow": [{ "url": "https://api.telegram.org/**" }]
+      "allow": [{ "url": "https://api.telegram.org/**" },
+        { "url": "https://oauth2.googleapis.com/**" },
+        { "url": "https://script.google.com/**" },
+        { "url": "https://script.googleusercontent.com/**" }]
     },
 
     "fs:default",

@@ -96,7 +96,7 @@ function ArrangeFrame({
       }}
       onDragEnd={endDrag}
       className={cn(
-        "pointer-events-auto relative rounded-xl border-2 border-dashed border-primary/35 bg-primary/[0.03] transition-all",
+        "pointer-events-auto relative rounded-xl border-2 border-dashed border-primary/35 bg-primary/[0.03] transition-[color,background-color,border-color,box-shadow,opacity,transform]",
         tight ? "p-1" : "p-1.5",
         isDragging && "opacity-40",
         isOver && "border-primary bg-primary/10 ring-2 ring-primary/25",
@@ -110,14 +110,14 @@ function ArrangeFrame({
         />
         <span
           className={cn(
-            "min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-wide",
+            "min-w-0 flex-1 truncate text-[11px] font-semibold",
             visible ? "text-primary/80" : "text-muted-foreground",
           )}
         >
           {label}
         </span>
         {!visible && (
-          <span className="shrink-0 rounded-full bg-muted px-1.5 text-[11px] font-semibold uppercase text-muted-foreground">
+          <span className="shrink-0 rounded-full bg-muted px-1.5 text-[11px] font-semibold text-muted-foreground">
             Off
           </span>
         )}

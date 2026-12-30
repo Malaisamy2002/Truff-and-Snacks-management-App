@@ -1,3 +1,4 @@
+import { ownerOnly } from "@/lib/auth/permissions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { db, newId, nowIso, type TeamPlayerRow, type TeamRow } from "./localdb";
 import { digits } from "./autofill";
@@ -148,21 +149,24 @@ export function useSaveTeamPlayer() {
 export function useDeleteTeam() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: ownerOnly(async (id: string) => {
       const now = nowIso();
       await db.transaction("rw", [db.teams, db.team_players], async () => {
         await db.teams.update(id, { deleted_at: now, updated_at: now });
         const ps = await db.team_players.where("team_id").equals(id).toArray();
         await db.team_players.bulkDelete(ps.map((p) => p.id));
       });
-    },
+    }, "Delete a team"),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["teams"] }),
   });
 }
 export function useDeleteTeamPlayer() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (p: TeamPlayerRow) => db.team_players.delete(p.id),
+    mutationFn: ownerOnly(
+      async (p: TeamPlayerRow) => db.team_players.delete(p.id),
+      "Delete a player",
+    ),
     onSuccess: (_, p) => {
       qc.invalidateQueries({ queryKey: ["team_players", p.team_id] });
       qc.invalidateQueries({ queryKey: ["team_players_count", p.team_id] });

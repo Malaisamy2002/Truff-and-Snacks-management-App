@@ -38,7 +38,7 @@ function List({
             <p
               className={
                 r.bad
-                  ? "text-sm font-bold text-destructive"
+                  ? "text-sm font-semibold text-destructive"
                   : "text-sm font-semibold"
               }
             >
@@ -61,7 +61,7 @@ export function TopCustomersCard({
 
   return (
     <section className="space-y-3">
-      <SectionHeading eyebrow="CUSTOMERS" title="Best customers" icon={Users} />
+      <SectionHeading eyebrow="Customers" title="Best customers" icon={Users} />
       <Card className="frost">
         <CardContent className="grid gap-4 p-4 lg:grid-cols-3">
           <List

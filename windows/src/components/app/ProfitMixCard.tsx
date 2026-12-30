@@ -49,7 +49,7 @@ export function ProfitMixCard({
   return (
     <section className="space-y-3">
       <SectionHeading
-        eyebrow="PROFIT MIX"
+        eyebrow="Profit mix"
         title="Where the profit came from"
         icon={PieIcon}
         {...(subtitle ? { hint: subtitle } : {})}

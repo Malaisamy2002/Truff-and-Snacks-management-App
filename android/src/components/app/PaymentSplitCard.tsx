@@ -32,7 +32,7 @@ export function PaymentSplitCard({
   return (
     <section className="space-y-3">
       <SectionHeading
-        eyebrow="PAYMENT MODES"
+        eyebrow="Payment modes"
         title={title}
         {...(subtitle ? { hint: subtitle } : {})}
       />

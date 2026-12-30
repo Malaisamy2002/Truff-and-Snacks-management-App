@@ -1,3 +1,9 @@
+import {
+  checkStaffDate,
+  checkStaffBooking,
+  checkStaffExpense,
+} from "@/lib/auth/limits";
+import { ownerOnly, requireOwner } from "@/lib/auth/permissions";
 import { isCancelled } from "./record-state";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { readCache, writeCache } from "./data";
@@ -554,6 +560,9 @@ export function useTurfRates() {
   return useQuery({
     queryKey: ["turf_rates"],
     initialData: () => readCache<TurfRate[]>("turf_rates", []),
+    // The cached list is only a placeholder: always load, so a new install
+    // gets its default rates at once.
+    initialDataUpdatedAt: 0,
     queryFn: async () => {
       const rows = await ensureDefaultTurfRates();
       writeCache("turf_rates", rows);
@@ -565,20 +574,23 @@ export function useTurfRates() {
 export function useSaveTurfRate() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: Partial<TurfRate> & { slot_name: string }) => {
-      const body = {
-        slot_name: payload.slot_name,
-        rate_per_hour: payload.rate_per_hour ?? 0,
-        rate_30: payload.rate_30 ?? null,
-        rate_60: payload.rate_60 ?? null,
-        is_active: payload.is_active ?? true,
-      };
-      if (payload.id) {
-        await db.turf_rates.update(payload.id, body);
-        return;
-      }
-      await db.turf_rates.add({ id: newId(), created_at: nowIso(), ...body });
-    },
+    mutationFn: ownerOnly(
+      async (payload: Partial<TurfRate> & { slot_name: string }) => {
+        const body = {
+          slot_name: payload.slot_name,
+          rate_per_hour: payload.rate_per_hour ?? 0,
+          rate_30: payload.rate_30 ?? null,
+          rate_60: payload.rate_60 ?? null,
+          is_active: payload.is_active ?? true,
+        };
+        if (payload.id) {
+          await db.turf_rates.update(payload.id, body);
+          return;
+        }
+        await db.turf_rates.add({ id: newId(), created_at: nowIso(), ...body });
+      },
+      "Change a turf rate",
+    ),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["turf_rates"] }),
   });
 }
@@ -586,9 +598,9 @@ export function useSaveTurfRate() {
 export function useDeleteTurfRate() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: ownerOnly(async (id: string) => {
       await db.turf_rates.delete(id);
-    },
+    }, "Delete a turf rate"),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["turf_rates"] }),
   });
 }
@@ -625,22 +637,29 @@ export function useSnackItems() {
 export function useSaveSnackItem() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: Partial<SnackItem> & { item_name: string }) => {
-      const body = {
-        item_name: payload.item_name,
-        category: payload.category || "General",
-        unit_price: payload.unit_price ?? 0,
-        cost_price: payload.cost_price ?? 0,
-        is_active: payload.is_active ?? true,
-        stock_quantity: payload.stock_quantity ?? 0,
-        low_stock_threshold: payload.low_stock_threshold ?? 5,
-      };
-      if (payload.id) {
-        await db.snack_items.update(payload.id, body);
-        return;
-      }
-      await db.snack_items.add({ id: newId(), created_at: nowIso(), ...body });
-    },
+    mutationFn: ownerOnly(
+      async (payload: Partial<SnackItem> & { item_name: string }) => {
+        const body = {
+          item_name: payload.item_name,
+          category: payload.category || "General",
+          unit_price: payload.unit_price ?? 0,
+          cost_price: payload.cost_price ?? 0,
+          is_active: payload.is_active ?? true,
+          stock_quantity: payload.stock_quantity ?? 0,
+          low_stock_threshold: payload.low_stock_threshold ?? 5,
+        };
+        if (payload.id) {
+          await db.snack_items.update(payload.id, body);
+          return;
+        }
+        await db.snack_items.add({
+          id: newId(),
+          created_at: nowIso(),
+          ...body,
+        });
+      },
+      "Change a snack item",
+    ),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["snack_items"] }),
   });
 }
@@ -668,6 +687,7 @@ export function useAdjustSnackStock() {
           if (!item) throw new Error("Snack item not found");
           const next = Math.max(0, Math.round(payload.stock_quantity));
           const previous = Number(item.stock_quantity ?? 0);
+          if (next < previous) requireOwner();
           const timestamp = nowIso();
           await db.snack_items.update(payload.id, {
             stock_quantity: next,
@@ -706,6 +726,7 @@ export function useSaveStockTake() {
     mutationFn: async (
       counts: { id: string; stock_quantity: number }[],
     ): Promise<{ changed: number; batch_id: string }> => {
+      requireOwner();
       const batch_id = newId();
       const timestamp = nowIso();
       let changed = 0;
@@ -776,9 +797,9 @@ export function useSnackStockHistory(itemId?: string, limit = 50) {
 export function useDeleteSnackItem() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: ownerOnly(async (id: string) => {
       await db.snack_items.delete(id);
-    },
+    }, "Delete a snack item"),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["snack_items"] }),
   });
 }
@@ -899,12 +920,19 @@ export function useCreateTurfBooking() {
     mutationFn: async (
       payload: Omit<TurfBooking, "id" | "booking_no">,
     ): Promise<TurfBooking> => {
+      checkStaffBooking(payload);
+      checkStaffDate(payload.booking_date);
       const booking_no = await nextTurfBookingNo();
       const id = newId();
       // Tax is computed ONCE, from the settings in effect right now, and saved
       // on the booking — a later GST change can never move this receipt's
       // grand total, balance due, or the amount its tab charge posts.
       const tax = freezeTax(bookingTaxable(payload));
+      const advance = rupees(Number(payload.advance_paid) || 0);
+      if (advance > tax.gross)
+        throw new Error(
+          `Advance ₹${advance} is more than the total ₹${tax.gross}.`,
+        );
       const row = {
         ...payload,
         tax_amount: tax.taxAmount,
@@ -935,6 +963,35 @@ export function useCreateTurfBooking() {
   });
 }
 
+/**
+ * An edit must not lower the total below the money already held: there is no
+ * way to record returning just the extra, so the books would be wrong.
+ */
+export function assertNotOverpaid(
+  current: { total_amount?: number; advance_paid?: number },
+  nextTotal: number,
+  nextGross: number,
+): void {
+  const extra = Number(current.advance_paid ?? 0) - nextGross;
+  if (nextTotal < Number(current.total_amount ?? 0) && extra > 0)
+    throw new Error(
+      `₹${Math.round(extra)} more is already paid than the new total. Cancel this booking with a refund, then book again.`,
+    );
+}
+
+/**
+ * The tax to save with an edit. Null keeps what is already on the booking: the
+ * amount is the same, so a later GST change must not move it.
+ */
+export function taxForEdit(current: TurfBooking, merged: TurfBooking) {
+  if (
+    typeof current.tax_amount === "number" &&
+    bookingTaxable(current) === bookingTaxable(merged)
+  )
+    return null;
+  return freezeTax(bookingTaxable(merged));
+}
+
 export function useUpdateTurfBooking() {
   const qc = useQueryClient();
   return useMutation({
@@ -942,20 +999,6 @@ export function useUpdateTurfBooking() {
       id,
       ...patch
     }: { id: string } & Partial<TurfBooking>) => {
-      // C4: an edit can change the taxable booking amount. Re-freeze tax from
-      // the current tax settings so the stored tax snapshot always matches
-      // the edited taxable amount. Status/notes/payment-only edits leave the
-      // existing snapshot untouched.
-      const TAXABLE_FIELDS: (keyof TurfBooking)[] = [
-        "turf_amount",
-        "hours",
-        "rate_per_hour",
-        "discount",
-        "snacks_total",
-        "total_amount",
-        "courts",
-      ];
-      const changesTaxable = TAXABLE_FIELDS.some((field) => field in patch);
       await db.transaction(
         "rw",
         db.turf_bookings,
@@ -963,10 +1006,12 @@ export function useUpdateTurfBooking() {
         async () => {
           const current = await db.turf_bookings.get(id);
           if (!current) throw new Error("Booking not found");
+          checkStaffBooking(patch, current);
           const merged = { ...current, ...patch } as TurfBooking;
           await assertTurfSlotAvailableInTransaction(merged, id);
-          if (changesTaxable) {
-            const tax = freezeTax(bookingTaxable(merged));
+          const tax = taxForEdit(current as TurfBooking, merged);
+          if (tax) {
+            assertNotOverpaid(current, Number(merged.total_amount), tax.gross);
             await db.turf_bookings.update(id, {
               ...patch,
               tax_amount: tax.taxAmount,
@@ -985,12 +1030,12 @@ export function useUpdateTurfBooking() {
 export function useDeleteTurfBooking() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: ownerOnly(async (id: string) => {
       await db.transaction("rw", db.turf_bookings, db.payments, async () => {
         await db.turf_bookings.delete(id);
         await removePaymentsForParents("turf_booking", [id]);
       });
-    },
+    }, "Delete a booking"),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["turf_bookings"] });
       qc.invalidateQueries({ queryKey: ["payments"] });
@@ -1004,18 +1049,22 @@ export function useDeleteTurfBooking() {
 export function useRefundBookingAdvance() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { id: string; refund_mode?: "Cash" | "UPI" }) => {
-      await db.transaction("rw", db.turf_bookings, async () => {
-        const b = await db.turf_bookings.get(input.id);
-        if (!b || !isCancelled(b) || b.is_refundable !== true)
-          throw new Error("This booking has no refund due.");
-        if (b.refunded_at) throw new Error("This advance is already refunded.");
-        await db.turf_bookings.update(input.id, {
-          refunded_at: new Date().toISOString(),
-          refund_mode: input.refund_mode ?? "Cash",
+    mutationFn: ownerOnly(
+      async (input: { id: string; refund_mode?: "Cash" | "UPI" }) => {
+        await db.transaction("rw", db.turf_bookings, async () => {
+          const b = await db.turf_bookings.get(input.id);
+          if (!b || !isCancelled(b) || b.is_refundable !== true)
+            throw new Error("This booking has no refund due.");
+          if (b.refunded_at)
+            throw new Error("This advance is already refunded.");
+          await db.turf_bookings.update(input.id, {
+            refunded_at: new Date().toISOString(),
+            refund_mode: input.refund_mode ?? "Cash",
+          });
         });
-      });
-    },
+      },
+      "Refund an advance",
+    ),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["turf_bookings"] });
       qc.invalidateQueries({ queryKey: ["payments"] });
@@ -1091,6 +1140,7 @@ export function useCreateSnackSale() {
         initialPayment?: PaymentEntry[];
       },
     ): Promise<SnackSaleMutationResult> => {
+      checkStaffDate(payload.sale_date);
       const bill_no = await nextSnackBillNo();
       const id = newId();
       // Same tax freeze as bookings/bills (lib/biz.ts TaxSnapshot).
@@ -1216,6 +1266,10 @@ export function useUpdateSnackSale() {
       id,
       ...patch
     }: { id: string } & Partial<SnackSale>) => {
+      if (patch.payment_mode !== undefined) requireOwner();
+      const newDate = (patch as { sale_date?: string }).sale_date;
+      if (newDate && newDate !== (await db.snack_sales.get(id))?.sale_date)
+        checkStaffDate(newDate);
       await db.snack_sales.update(id, patch);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["snack_sales"] }),
@@ -1225,7 +1279,7 @@ export function useUpdateSnackSale() {
 export function useDeleteSnackSale() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string): Promise<SnackStockChange[]> => {
+    mutationFn: ownerOnly(async (id: string): Promise<SnackStockChange[]> => {
       const stockChanges: SnackStockChange[] = [];
       await db.transaction(
         "rw",
@@ -1264,7 +1318,7 @@ export function useDeleteSnackSale() {
         },
       );
       return stockChanges;
-    },
+    }, "Delete a snack sale"),
     onSuccess: (stockChanges) => {
       updateSnackItemsCache(qc, stockChanges);
       qc.invalidateQueries({ queryKey: ["snack_sales"] });
@@ -1344,6 +1398,7 @@ export function useAddExpenseV2() {
       /** For a UPI/Card expense, the part of `amount` paid in cash. */
       cash_part?: number | null;
     }) => {
+      checkStaffExpense(payload);
       await db.expenses.add({
         id: newId(),
         expense_no: await nextExpenseNo(),
@@ -1381,6 +1436,7 @@ export function useUpdateExpenseV2() {
       payment_mode?: string;
       cash_part?: number | null;
     }) => {
+      requireOwner();
       const existing = await db.expenses.get(payload.id);
       if (!existing) throw new Error("Expense no longer exists.");
       await db.expenses.update(payload.id, {
@@ -1415,7 +1471,7 @@ export function useUpdateExpenseV2() {
 export function useDeleteExpenseV2() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: ownerOnly(async (id: string) => {
       const row = await db.expenses.get(id);
       await db.expenses.delete(id);
       // The photo belongs to the expense: remove it too (unless another
@@ -1425,7 +1481,7 @@ export function useDeleteExpenseV2() {
       } catch {
         /* the expense is already deleted; a leftover photo is recoverable via the storage-health check */
       }
-    },
+    }, "Delete an expense"),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["expenses_v2"] });
       qc.invalidateQueries({ queryKey: ["expenses"] });
@@ -1459,19 +1515,26 @@ export function useSnackCombos() {
 export function useSaveSnackCombo() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: Partial<SnackCombo> & { name: string }) => {
-      const body = {
-        name: payload.name,
-        items: (payload.items ?? []) as unknown[],
-        price: payload.price ?? 0,
-        is_active: payload.is_active ?? true,
-      };
-      if (payload.id) {
-        await db.snack_combos.update(payload.id, body);
-        return;
-      }
-      await db.snack_combos.add({ id: newId(), created_at: nowIso(), ...body });
-    },
+    mutationFn: ownerOnly(
+      async (payload: Partial<SnackCombo> & { name: string }) => {
+        const body = {
+          name: payload.name,
+          items: (payload.items ?? []) as unknown[],
+          price: payload.price ?? 0,
+          is_active: payload.is_active ?? true,
+        };
+        if (payload.id) {
+          await db.snack_combos.update(payload.id, body);
+          return;
+        }
+        await db.snack_combos.add({
+          id: newId(),
+          created_at: nowIso(),
+          ...body,
+        });
+      },
+      "Change a combo",
+    ),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["snack_combos"] }),
   });
 }
@@ -1479,9 +1542,9 @@ export function useSaveSnackCombo() {
 export function useDeleteSnackCombo() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: ownerOnly(async (id: string) => {
       await db.snack_combos.delete(id);
-    },
+    }, "Delete a combo"),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["snack_combos"] }),
   });
 }

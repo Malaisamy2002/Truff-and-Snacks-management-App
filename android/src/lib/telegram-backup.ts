@@ -1,4 +1,5 @@
 const loadJSZip = async () => (await import("jszip")).default;
+import { requireOwner } from "@/lib/auth/permissions";
 import {
   db,
   table,
@@ -1022,6 +1023,7 @@ export async function restoreFullBackup(
   passphraseOverride?: string,
   onProgress?: (p: TelegramRestoreProgress) => void,
 ): Promise<RestoreFullBackupResult> {
+  requireOwner();
   const op = beginOp("telegram-restore", "Restoring latest Telegram backup");
   try {
     const result = await withMigrationLock(() =>
@@ -5514,6 +5516,7 @@ export async function restoreFullBackupSharded(
     signal?: AbortSignal;
   } = {},
 ): Promise<RestoreFullBackupResult> {
+  requireOwner();
   const op = beginOp("telegram-restore", "Restoring Telegram backup shards");
   try {
     const result = await withMigrationLock(() =>

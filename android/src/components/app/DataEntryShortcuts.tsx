@@ -201,7 +201,7 @@ export function ShortcutsHintButton({ onClick }: { onClick: () => void }) {
       onClick={onClick}
       title="Keyboard shortcuts (?)"
       aria-label="Keyboard shortcuts"
-      className="frost fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] [@media(pointer:coarse)]:hidden left-4 z-30 size-12 rounded-full shadow-lg md:bottom-6 [[data-cart-bar]_&]:bottom-[calc(9.5rem+env(safe-area-inset-bottom))] md:[[data-cart-bar]_&]:bottom-6"
+      className="frost fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] [@media(pointer:coarse)]:hidden left-4 z-30 size-12 rounded-full shadow-md md:bottom-6 [[data-cart-bar]_&]:bottom-[calc(9.5rem+env(safe-area-inset-bottom))] md:[[data-cart-bar]_&]:bottom-6"
     >
       <Keyboard className="size-5" />
     </Button>

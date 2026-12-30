@@ -71,7 +71,7 @@ export function ScrollEdgeButton() {
       aria-label={atBottom ? "Scroll to top" : "Scroll to bottom"}
       title={atBottom ? "Scroll to top" : "Scroll to bottom"}
       className={cn(
-        "frost fixed right-4 z-30 grid size-12 place-items-center rounded-full border shadow-lg transition-all active:scale-95",
+        "frost fixed right-4 z-30 grid size-12 place-items-center rounded-full border shadow-md transition-[color,background-color,border-color,box-shadow,opacity,transform] active:scale-95",
         // Sits above the bottom tab bar. While the Snacks cart bar is up
         // (SnacksTab sets data-cart-bar on <html>) it moves above that too,
         // instead of hiding underneath it.

@@ -5,6 +5,7 @@
  * refund fields - see "Refund model" in lib/dues.ts.)
  */
 
+import { ownerOnly } from "@/lib/auth/permissions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { snackSaleGrossTotal } from "./biz";
@@ -117,10 +118,13 @@ export async function voidSnackSale(
 export function useVoidSnackSale() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: string | { id: string; money?: MoneyDecision }) =>
-      typeof input === "string"
-        ? voidSnackSale(input)
-        : voidSnackSale(input.id, input.money),
+    mutationFn: ownerOnly(
+      (input: string | { id: string; money?: MoneyDecision }) =>
+        typeof input === "string"
+          ? voidSnackSale(input)
+          : voidSnackSale(input.id, input.money),
+      "Void a snack sale",
+    ),
     onSuccess: () => {
       for (const key of VOID_QUERY_KEYS)
         qc.invalidateQueries({ queryKey: [key] });

@@ -273,8 +273,7 @@
 @utility stat-label {
   font-family: var(--font-mono);
   font-size: 0.6875rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
 }
 
 /* Softer frosted surface for inner rows / chips. No backdrop-filter here on
@@ -300,8 +299,7 @@
 @utility micro-label {
   font-family: var(--font-mono);
   font-size: 0.6875rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
   color: var(--muted-foreground);
 }
 
@@ -503,4 +501,11 @@
 body {
   padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);
+}
+
+/* Money and counts line up in every list. */
+@layer base {
+  body {
+    font-variant-numeric: tabular-nums;
+  }
 }

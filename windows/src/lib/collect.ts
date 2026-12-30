@@ -1,10 +1,15 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { billGrossTotal, bookingGrossTotal, type Bill } from "./biz";
+import { checkStaffBooking } from "./auth/limits";
 import { db } from "./localdb";
 import { billDue, bookingCashCollected, bookingDue } from "./dues";
 import { rupees } from "./money";
-import type { TurfBooking } from "./ops";
+import {
+  assertTurfSlotAvailableInTransaction,
+  taxForEdit,
+  type TurfBooking,
+} from "./ops";
 import {
   primaryMode,
   recordInitialPayments,
@@ -318,20 +323,49 @@ export function useCorrectSnackSaleMode() {
  * and `advance_paid` itself comes out of the payment rows' own total (this
  * new entry plus whatever was already recorded), the same source of truth
  * `bookingDue`/`effectivePaymentEntries` read everywhere else. */
-export function useApplyBookingEditWithPayment() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (v: {
-      parentId: string;
-      entries: PaymentEntry[];
-      parentPatch: Record<string, unknown>;
-    }) =>
-      recordPayment({
+/**
+ * An edit that also raises the advance. If the amount changed, tax is worked
+ * out again BEFORE the payment is checked and saved, all in one
+ * transaction, so the receipt, balance due and ledger stay in step.
+ */
+export function applyBookingEditWithPayment(v: {
+  parentId: string;
+  entries: PaymentEntry[];
+  parentPatch: Partial<TurfBooking>;
+}) {
+  return db.transaction(
+    "rw",
+    [db.payments, db.turf_bookings, db.app_settings],
+    async () => {
+      const current = await db.turf_bookings.get(v.parentId);
+      if (!current) throw new Error("Booking not found");
+      checkStaffBooking(v.parentPatch, current);
+      const merged = { ...current, ...v.parentPatch } as TurfBooking;
+      await assertTurfSlotAvailableInTransaction(merged, v.parentId);
+      const tax = taxForEdit(current as TurfBooking, merged);
+      const taxed = tax
+        ? { tax_amount: tax.taxAmount, tax_lines: tax.taxLines }
+        : {};
+      // Only the amounts first: the payment check reads them. Mode and date
+      // stay as they were, so an older advance keeps its own.
+      await db.turf_bookings.update(v.parentId, {
+        ...taxed,
+        total_amount: merged.total_amount,
+      });
+      return recordPayment({
         parentType: "turf_booking",
         parentId: v.parentId,
         entries: v.entries,
-        parentPatch: v.parentPatch,
-      }),
+        parentPatch: { ...v.parentPatch, ...taxed },
+      });
+    },
+  );
+}
+
+export function useApplyBookingEditWithPayment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: applyBookingEditWithPayment,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["turf_bookings"] });
       qc.invalidateQueries({ queryKey: ["payments"] });

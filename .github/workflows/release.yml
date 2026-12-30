@@ -153,6 +153,19 @@ jobs:
       - name: Force icon re-embed
         run: cargo clean --release -p turf-ledger --manifest-path src-tauri/Cargo.toml
 
+      - name: Add login settings
+        shell: bash
+        env:
+          VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID }}
+          VITE_GOOGLE_CLIENT_SECRET: ${{ secrets.VITE_GOOGLE_CLIENT_SECRET }}
+          VITE_OWNER_EMAIL: ${{ secrets.VITE_OWNER_EMAIL }}
+          VITE_RECOVERY_SCRIPT_URL: ${{ secrets.VITE_RECOVERY_SCRIPT_URL }}
+        run: |
+          for n in VITE_GOOGLE_CLIENT_ID VITE_GOOGLE_CLIENT_SECRET VITE_OWNER_EMAIL VITE_RECOVERY_SCRIPT_URL; do
+            [ -n "${!n}" ] || { echo "::error::Missing secret $n"; exit 1; }
+            echo "$n=${!n}" >> "$GITHUB_ENV"
+          done
+
       # tauri.conf.json: targets ["nsis"], beforeBuildCommand "npm run build".
       - name: Build NSIS installer
         run: npx tauri build
@@ -324,6 +337,19 @@ jobs:
           -dontwarn com.google.errorprone.annotations.**
           -dontwarn org.checkerframework.**
           EOF
+
+      - name: Add login settings
+        shell: bash
+        env:
+          VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID }}
+          VITE_GOOGLE_CLIENT_SECRET: ${{ secrets.VITE_GOOGLE_CLIENT_SECRET }}
+          VITE_OWNER_EMAIL: ${{ secrets.VITE_OWNER_EMAIL }}
+          VITE_RECOVERY_SCRIPT_URL: ${{ secrets.VITE_RECOVERY_SCRIPT_URL }}
+        run: |
+          for n in VITE_GOOGLE_CLIENT_ID VITE_GOOGLE_CLIENT_SECRET VITE_OWNER_EMAIL VITE_RECOVERY_SCRIPT_URL; do
+            [ -n "${!n}" ] || { echo "::error::Missing secret $n"; exit 1; }
+            echo "$n=${!n}" >> "$GITHUB_ENV"
+          done
 
       # Always an optimized RELEASE build (a debug build is 10x larger), split
       # into one APK per CPU architecture so each device downloads only its own.

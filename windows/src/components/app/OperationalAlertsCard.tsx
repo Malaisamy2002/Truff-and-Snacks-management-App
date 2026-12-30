@@ -103,7 +103,7 @@ export function OperationalAlertsCard({
       <LayoutParts sectionId="home.operational-alerts" className="space-y-3">
         <LayoutPart id="home.operational-alerts.heading">
           <SectionHeading
-            eyebrow="NEEDS ATTENTION"
+            eyebrow="Needs attention"
             title="Operational alerts"
             icon={AlertTriangle}
           />

@@ -17,6 +17,7 @@
  *   an "On tab" bill is not revenue received.
  */
 
+import { requireOwner } from "@/lib/auth/permissions";
 import { savedCourtText } from "./court-text";
 import {
   hasCustomNumbering,
@@ -864,6 +865,7 @@ export async function unmergeBill(
   billId: string,
   options: { deleteBill?: boolean; cancel?: boolean } = {},
 ) {
+  requireOwner();
   await db.transaction(
     "rw",
     [
@@ -1142,6 +1144,7 @@ export async function cancelInvoice(
   billId: string,
   options: { scope?: CancelScope; money?: MoneyDecision } = {},
 ): Promise<{ stockChanges: SnackStockChange[] }> {
+  requireOwner();
   const scope = options.scope ?? "invoice-only";
   const bill = await db.bills.get(billId);
   if (!bill) throw new Error("Invoice not found");

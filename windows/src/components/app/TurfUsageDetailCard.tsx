@@ -85,7 +85,7 @@ export function TurfUsageDetailCard({
   return (
     <section className="space-y-3">
       <SectionHeading
-        eyebrow="TURF"
+        eyebrow="Turf"
         title="Turf usage detail"
         {...(busiest ? { hint: busiest } : {})}
         icon={CalendarClock}

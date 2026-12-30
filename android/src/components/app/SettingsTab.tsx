@@ -75,6 +75,8 @@ import { usePersistedState } from "@/lib/ui-prefs";
 import { SectionHeading } from "./SectionHeading";
 import { FirstRunChecklistCard } from "./FirstRunChecklistCard";
 import { SettingsSection } from "./SettingsSection";
+import { isStaff, STAFF_SETTINGS } from "@/lib/auth/permissions";
+import { UsersCard } from "@/components/auth/UsersCard";
 import {
   LayoutPart,
   LayoutParts,
@@ -732,6 +734,10 @@ const SETTINGS_SEARCH_INDEX: { id: string; text: string }[] = [
     id: "settings.billing",
     text: "billing tax gst business name invoice numbering",
   },
+  {
+    id: "settings.users",
+    text: "users login staff owner google account lock switch",
+  },
   { id: "settings.whatsapp", text: "whatsapp summary phone sharing" },
   {
     id: "settings.turf-rates",
@@ -770,6 +776,7 @@ function sectionMatches(id: string, matchedIds: Set<string> | null) {
 }
 
 const BUSINESS_SETUP_IDS = [
+  "settings.users",
   "settings.billing",
   "settings.bills-printing",
   "settings.whatsapp",
@@ -811,7 +818,7 @@ function SettingsGroup({
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2 px-1">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <span className="text-[11px] font-semibold text-muted-foreground">
           {label}
         </span>
         <div className="h-px flex-1 bg-border" aria-hidden />
@@ -942,7 +949,7 @@ export function SettingsTab() {
   );
 
   const [search, setSearch] = useState("");
-  const matchedIds = useMemo(() => {
+  const searchedIds = useMemo(() => {
     const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (words.length === 0) return null;
     const set = new Set<string>();
@@ -952,33 +959,48 @@ export function SettingsTab() {
     }
     return set;
   }, [search]);
+  // Staff only ever see their own sections, searching or not.
+  const staff = isStaff();
+  const matchedIds = useMemo(
+    () =>
+      staff
+        ? new Set(STAFF_SETTINGS.filter((id) => searchedIds?.has(id) ?? true))
+        : searchedIds,
+    [staff, searchedIds],
+  );
 
   return (
     <div className="space-y-6">
       <SectionHeading
-        eyebrow="OWNER DESK"
+        eyebrow={isStaff() ? "Staff" : "Owner desk"}
         title="Settings"
-        hint="Pricing, menu, branding, printing and backups — all in one place"
+        hint={
+          isStaff()
+            ? "Your login and appearance"
+            : "Pricing, menu, branding, printing and backups — all in one place"
+        }
         icon={SlidersHorizontal}
       />
-      <FirstRunChecklistCard
-        onOpenSection={(sectionValue) => {
-          setOpenSections((sections) =>
-            sections.includes(sectionValue)
-              ? sections
-              : [...sections, sectionValue],
-          );
-          // The target card may need a tick to mount/expand before it has a
-          // layout to scroll to — same reasoning as CommandPalette's
-          // focusSearchWhenReady() poll, just a single frame here since the
-          // card is already in the DOM (only the accordion state changes).
-          requestAnimationFrame(() => {
-            document
-              .getElementById(`settings-section-${sectionValue}`)
-              ?.scrollIntoView({ behavior: "smooth", block: "start" });
-          });
-        }}
-      />
+      {!staff && (
+        <FirstRunChecklistCard
+          onOpenSection={(sectionValue) => {
+            setOpenSections((sections) =>
+              sections.includes(sectionValue)
+                ? sections
+                : [...sections, sectionValue],
+            );
+            // The target card may need a tick to mount/expand before it has a
+            // layout to scroll to — same reasoning as CommandPalette's
+            // focusSearchWhenReady() poll, just a single frame here since the
+            // card is already in the DOM (only the accordion state changes).
+            requestAnimationFrame(() => {
+              document
+                .getElementById(`settings-section-${sectionValue}`)
+                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+            });
+          }}
+        />
+      )}
       <div className="relative">
         <Search
           className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
@@ -1016,11 +1038,23 @@ export function SettingsTab() {
             ids={BUSINESS_SETUP_IDS}
             matchedIds={matchedIds}
           >
+            {sectionMatches("settings.users", matchedIds) && (
+              <LayoutSection id="settings.users">
+                <SettingsSection
+                  value="users"
+                  eyebrow="Login"
+                  title="Users & login"
+                  icon={SlidersHorizontal}
+                >
+                  <UsersCard />
+                </SettingsSection>
+              </LayoutSection>
+            )}
             {sectionMatches("settings.billing", matchedIds) && (
               <LayoutSection id="settings.billing">
                 <SettingsSection
                   value="billing"
-                  eyebrow="BILLING"
+                  eyebrow="Billing"
                   title="Billing & tax"
                   icon={ReceiptIcon}
                 >
@@ -1032,7 +1066,7 @@ export function SettingsTab() {
               <LayoutSection id="settings.bills-printing">
                 <SettingsSection
                   value="bills-printing"
-                  eyebrow="BILLS & PRINTING"
+                  eyebrow="Bills & printing"
                   title="Bills & printing"
                   icon={Printer}
                 >
@@ -1044,7 +1078,7 @@ export function SettingsTab() {
               <LayoutSection id="settings.whatsapp">
                 <SettingsSection
                   value="whatsapp"
-                  eyebrow="SHARING"
+                  eyebrow="Sharing"
                   title="WhatsApp summary"
                   icon={MessageCircle}
                 >
@@ -1063,7 +1097,7 @@ export function SettingsTab() {
               <LayoutSection id="settings.turf-rates">
                 <SettingsSection
                   value="turf-rates"
-                  eyebrow="PRICING"
+                  eyebrow="Pricing"
                   title="Turf rates"
                   icon={Trophy}
                   action={
@@ -1157,7 +1191,7 @@ export function SettingsTab() {
               <LayoutSection id="settings.snack-items">
                 <SettingsSection
                   value="snack-items"
-                  eyebrow="MENU"
+                  eyebrow="Menu"
                   title="Snack items"
                   icon={Cookie}
                   action={
@@ -1271,7 +1305,7 @@ export function SettingsTab() {
               <LayoutSection id="settings.snack-combos">
                 <SettingsSection
                   value="snack-combos"
-                  eyebrow="MENU"
+                  eyebrow="Menu"
                   title="Snack combos"
                   icon={Layers}
                   action={
@@ -1380,7 +1414,7 @@ export function SettingsTab() {
               <LayoutSection id="settings.telegram">
                 <SettingsSection
                   value="telegram"
-                  eyebrow="DATA SAFETY"
+                  eyebrow="Data safety"
                   title="Cloud backup (Telegram)"
                   icon={SendIcon}
                 >
@@ -1392,7 +1426,7 @@ export function SettingsTab() {
               <LayoutSection id="settings.backup">
                 <SettingsSection
                   value="backup"
-                  eyebrow="DATA SAFETY"
+                  eyebrow="Data safety"
                   title="Backup & restore"
                   icon={DownloadIcon}
                 >
@@ -1414,7 +1448,7 @@ export function SettingsTab() {
               <LayoutSection id="settings.archive">
                 <SettingsSection
                   value="archive"
-                  eyebrow="DATA LIFECYCLE"
+                  eyebrow="Data lifecycle"
                   title="Year archive"
                   icon={ArchiveIcon}
                 >
@@ -1433,7 +1467,7 @@ export function SettingsTab() {
               <LayoutSection id="settings.theme">
                 <SettingsSection
                   value="theme"
-                  eyebrow="LOOK & FEEL"
+                  eyebrow="Look & feel"
                   title="Appearance & theme"
                   icon={Palette}
                 >
@@ -1445,7 +1479,7 @@ export function SettingsTab() {
               <LayoutSection id="settings.layout">
                 <SettingsSection
                   value="layout"
-                  eyebrow="ARRANGEMENT"
+                  eyebrow="Arrangement"
                   title="Layout & arrangement"
                   hint="Hide, reorder and save arrangements of tabs and blocks"
                   icon={LayoutDashboard}
@@ -1465,7 +1499,7 @@ export function SettingsTab() {
               <LayoutSection id="settings.monthly-report">
                 <SettingsSection
                   value="monthly-report"
-                  eyebrow="REMINDERS"
+                  eyebrow="Reminders"
                   title="Monthly report"
                   icon={CalendarClock}
                 >
@@ -1477,7 +1511,7 @@ export function SettingsTab() {
               <LayoutSection id="settings.loadtest">
                 <SettingsSection
                   value="loadtest"
-                  eyebrow="TESTING"
+                  eyebrow="Testing"
                   title="Load test"
                   hint="Seed one realistic year of demo data, benchmark the app on it, remove it again"
                   icon={FlaskConical}
@@ -1490,7 +1524,7 @@ export function SettingsTab() {
               <LayoutSection id="settings.receipt-storage">
                 <SettingsSection
                   value="receipt-storage"
-                  eyebrow="STORAGE"
+                  eyebrow="Storage"
                   title="Receipt storage"
                   hint="Photo usage, integrity checks and repair"
                   icon={HardDrive}
@@ -1504,7 +1538,7 @@ export function SettingsTab() {
               <LayoutSection id="settings.danger-zone">
                 <SettingsSection
                   value="danger-zone"
-                  eyebrow="DANGER ZONE"
+                  eyebrow="Danger zone"
                   title="Clear all data"
                   icon={AlertTriangle}
                 >

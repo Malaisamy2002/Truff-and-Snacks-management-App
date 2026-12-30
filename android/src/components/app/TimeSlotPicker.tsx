@@ -191,7 +191,7 @@ export function TimeSlotPicker({
                 <span>
                   {["M", "T", "W", "T", "F", "S", "S"][(d.getDay() + 6) % 7]}
                 </span>
-                <span className={cn("text-sm", active && "font-bold")}>
+                <span className={cn("text-sm", active && "font-semibold")}>
                   {d.getDate()}
                 </span>
               </button>
@@ -335,7 +335,7 @@ export function TimeSlotPicker({
               disabled={isBooked}
               onClick={() => onToggleSlot(m)}
               className={cn(
-                "relative rounded-lg border py-2 text-xs font-medium transition-all",
+                "relative rounded-lg border py-2 text-xs font-medium transition-[color,background-color,border-color,box-shadow,opacity,transform]",
                 isBooked &&
                   "cursor-not-allowed bg-muted text-muted-foreground line-through",
                 !isBooked &&
@@ -354,7 +354,7 @@ export function TimeSlotPicker({
             >
               {minuteLabel(m, interval < 60)}
               {isEnd && (
-                <span className="block text-[11px] font-semibold uppercase opacity-70">
+                <span className="block text-[11px] font-semibold opacity-70">
                   ends
                 </span>
               )}
@@ -386,7 +386,7 @@ export function TimeSlotPicker({
               disabled={!canEnd && !isEndNow}
               onClick={() => onToggleSlot(m)}
               className={cn(
-                "w-full rounded-lg border py-2 text-xs font-medium transition-all",
+                "w-full rounded-lg border py-2 text-xs font-medium transition-[color,background-color,border-color,box-shadow,opacity,transform]",
                 isEndNow
                   ? "border-2 border-dashed border-primary bg-primary/10 text-primary"
                   : canEnd
@@ -431,7 +431,7 @@ export function TimeSlotPicker({
             aria-label={p.label}
             onClick={() => onDayPartChange(p.id)}
             className={cn(
-              "h-1.5 rounded-full transition-all",
+              "h-1.5 rounded-full transition-[color,background-color,border-color,box-shadow,opacity,transform]",
               p.id === dayPart
                 ? "w-4 bg-primary"
                 : "w-1.5 bg-muted-foreground/30",

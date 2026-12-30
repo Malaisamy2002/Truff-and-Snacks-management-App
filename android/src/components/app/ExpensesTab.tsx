@@ -1,3 +1,4 @@
+import { isStaff } from "@/lib/auth/permissions";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Plus,
@@ -717,13 +718,13 @@ export function ExpensesTab() {
 
   return (
     <div className="space-y-6">
-      <SectionHeading eyebrow="BILLS & MONEY" title="Expenses" icon={Wallet} />
+      <SectionHeading eyebrow="Bills & money" title="Expenses" icon={Wallet} />
 
       <LayoutSections tabId="money" className="space-y-6">
         <LayoutSection id="money.month-summary">
           <section className="space-y-3">
             <SectionHeading
-              eyebrow="THIS MONTH"
+              eyebrow="This month"
               title="Money in vs money out"
             />
             <LayoutParts
@@ -764,7 +765,7 @@ export function ExpensesTab() {
         <LayoutSection id="money.budget">
           <section className="space-y-3">
             <SectionHeading
-              eyebrow="BUDGET"
+              eyebrow="Budget"
               title="Monthly budget"
               icon={PiggyBank}
             />
@@ -824,7 +825,7 @@ export function ExpensesTab() {
         <LayoutSection id="money.add-expense">
           <section className="space-y-3">
             <SectionHeading
-              eyebrow="LOG"
+              eyebrow="Log"
               title={editingExpenseId ? "Edit expense" : "Add expense"}
               icon={editingExpenseId ? Pencil : Plus}
             />
@@ -1133,7 +1134,7 @@ export function ExpensesTab() {
             <LayoutParts sectionId="money.recurring" className="space-y-3">
               <LayoutPart id="money.recurring.heading">
                 <SectionHeading
-                  eyebrow="AUTOMATION"
+                  eyebrow="Automation"
                   title="Recurring expenses"
                   icon={Repeat}
                   action={
@@ -1356,7 +1357,7 @@ export function ExpensesTab() {
               <LayoutParts sectionId="money.by-category" className="space-y-3">
                 <LayoutPart id="money.by-category.heading">
                   <SectionHeading
-                    eyebrow="BREAKDOWN"
+                    eyebrow="Breakdown"
                     title="By category"
                     icon={ListTree}
                     action={
@@ -1409,7 +1410,7 @@ export function ExpensesTab() {
             <LayoutParts sectionId="money.recent" className="space-y-3">
               <LayoutPart id="money.recent.toolbar">
                 <SectionHeading
-                  eyebrow="LEDGER"
+                  eyebrow="Ledger"
                   title="Recent expenses"
                   icon={ReceiptText}
                   action={
@@ -1424,14 +1425,16 @@ export function ExpensesTab() {
                         selectedDate={expenseDate}
                         onSelectDate={setExpenseDate}
                       />
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={exportExpenses}
-                        disabled={expenses.length === 0}
-                      >
-                        <Download className="mr-1 size-4" /> Excel
-                      </Button>
+                      {!isStaff() && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={exportExpenses}
+                          disabled={expenses.length === 0}
+                        >
+                          <Download className="mr-1 size-4" /> Excel
+                        </Button>
+                      )}
                     </div>
                   }
                 />

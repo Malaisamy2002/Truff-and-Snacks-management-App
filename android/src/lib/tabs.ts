@@ -1,3 +1,4 @@
+import { ownerOnly } from "@/lib/auth/permissions";
 import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -283,12 +284,12 @@ export async function assertTabEntryDeletable(id: string) {
 export function useDeleteTabEntry() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: ownerOnly(async (id: string) => {
       await db.transaction("rw", db.tab_entries, async () => {
         await assertTabEntryDeletable(id);
         await db.tab_entries.delete(id);
       });
-    },
+    }, "Delete a tab entry"),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["tab_entries"] });
       qc.invalidateQueries({ queryKey: ["customer_tabs"] });

@@ -12,10 +12,10 @@ const ROW: Record<CashStep["kind"], string> = {
   info: "text-muted-foreground text-xs",
   open: "font-semibold",
   less: "",
-  subtotal: "mt-1 border-t border-indigo-900/40 pt-1 font-bold",
+  subtotal: "mt-1 border-t border-indigo-900/40 pt-1 font-semibold",
   plus: "",
   close:
-    "mt-2 rounded-md border-2 border-indigo-900/80 bg-amber-200/80 px-3 py-2 font-bold dark:bg-amber-500/30",
+    "mt-2 rounded-md border-2 border-indigo-900/80 bg-amber-200/80 px-3 py-2 font-semibold dark:bg-amber-500/30",
 };
 
 /**
@@ -32,7 +32,7 @@ export function CashFlowList({ table }: { table: DailyTable }) {
       data-testid="cash-flow"
       className="rounded-lg border bg-card p-3 text-sm"
     >
-      <h3 className="text-xs font-bold tracking-wide text-indigo-900 dark:text-indigo-200">
+      <h3 className="text-xs font-semibold text-indigo-900 dark:text-indigo-200">
         CASH FLOW
       </h3>
       <ol className="mt-2 space-y-1">

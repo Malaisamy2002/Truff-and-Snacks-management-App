@@ -1,3 +1,4 @@
+import { staffMayOpenTab } from "@/lib/auth/permissions";
 import {
   Activity,
   lazy,
@@ -229,11 +230,13 @@ function Index() {
   // Tab bar follows Settings → Layout & arrangement: hidden tabs disappear and
   // the rest keep the owner's chosen order. Settings itself can never be hidden.
   const { layout } = useLayoutPrefs();
-  const visibleIds = visibleTabIds(layout);
+  const visibleIds = visibleTabIds(layout).filter(staffMayOpenTab);
   const visibleTabs = visibleIds
     .map((id) => TABS.find((t) => t.id === id))
     .filter((t): t is (typeof TABS)[number] => Boolean(t));
-  const shownTabs = visibleTabs.length ? visibleTabs : TABS.slice();
+  const shownTabs = visibleTabs.length
+    ? visibleTabs
+    : TABS.filter((t) => staffMayOpenTab(t.id));
   const activeTab: TabId = shownTabs.some((t) => t.id === tab)
     ? tab
     : ((shownTabs[0]?.id ?? "settings") as TabId);
@@ -329,6 +332,8 @@ function Index() {
     void import("@tauri-apps/api/app")
       .then(({ onBackButtonPress }) =>
         onBackButtonPress(() => {
+          // Back does nothing to the app while it is locked.
+          if (document.querySelector("dialog[data-lock-screen]")) return;
           if (document.querySelector('[role="dialog"][data-state="open"]')) {
             document.dispatchEvent(
               new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
@@ -441,10 +446,10 @@ function Index() {
               <Trophy className="size-5" />
             </span>
             <div className="min-w-0">
-              <h1 className="line-clamp-2 break-words text-base font-bold leading-tight tracking-tight md:text-lg">
+              <h1 className="line-clamp-2 break-words text-base font-semibold leading-tight tracking-tight md:text-lg">
                 {shopTitle}
               </h1>
-              <p className="hidden truncate text-[11px] uppercase tracking-[0.08em] opacity-75 sm:block">
+              <p className="hidden truncate text-[11px] opacity-75 sm:block">
                 Booking, billing &amp; business manager
               </p>
             </div>
@@ -465,7 +470,7 @@ function Index() {
                   onFocus={() => prefetchTab(t.id)}
                   onClick={() => setTab(t.id)}
                   className={cn(
-                    "flex items-center gap-2 rounded-full px-3 py-2 text-sm font-medium transition-all",
+                    "flex items-center gap-2 rounded-full px-3 py-2 text-sm font-medium transition-[color,background-color,border-color,box-shadow,opacity,transform]",
                     active
                       ? "bg-background text-primary shadow-sm"
                       : "text-primary-foreground/85 hover:bg-white/15",
@@ -565,7 +570,7 @@ function Index() {
             >
               <span
                 className={cn(
-                  "grid size-7 place-items-center rounded-full transition-all",
+                  "grid size-7 place-items-center rounded-full transition-[color,background-color,border-color,box-shadow,opacity,transform]",
                   active
                     ? "bg-primary/12 shadow-[0_6px_16px_-10px_var(--primary)]"
                     : "",
@@ -589,7 +594,7 @@ function Index() {
           >
             <span
               className={cn(
-                "grid size-7 place-items-center rounded-full transition-all",
+                "grid size-7 place-items-center rounded-full transition-[color,background-color,border-color,box-shadow,opacity,transform]",
                 moreActive
                   ? "bg-primary/12 shadow-[0_6px_16px_-10px_var(--primary)]"
                   : "",

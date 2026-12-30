@@ -1769,7 +1769,7 @@ export function ReportsTab() {
   return (
     <div className="space-y-6">
       <SectionHeading
-        eyebrow="REPORTS"
+        eyebrow="Reports"
         title="Reports"
         hint={monthLabel(month)}
         icon={FileText}
@@ -2414,7 +2414,7 @@ export function ReportsTab() {
                 >
                   <SettingsSection
                     value="turf-dues"
-                    eyebrow="OUTSTANDING"
+                    eyebrow="Outstanding"
                     title="Turf dues"
                     icon={Wallet2}
                     action={

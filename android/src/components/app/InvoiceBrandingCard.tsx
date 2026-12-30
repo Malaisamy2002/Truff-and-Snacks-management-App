@@ -135,7 +135,7 @@ export function InvoiceBrandingCard({
     <section className="space-y-3">
       {embedded ? null : (
         <SectionHeading
-          eyebrow="BRANDING"
+          eyebrow="Branding"
           title="Invoice generator"
           icon={ImageIcon}
         />

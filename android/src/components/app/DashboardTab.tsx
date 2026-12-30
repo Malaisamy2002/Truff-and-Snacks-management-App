@@ -1,3 +1,5 @@
+import { isStaff } from "@/lib/auth/permissions";
+import { StaffDayClose } from "./StaffDayClose";
 import { isCancelled, isLive } from "@/lib/bill-state";
 import {
   cleanAmountInput,
@@ -871,7 +873,7 @@ export function DashboardTab() {
           <CalendarCard />
         </LayoutSection>
         <SectionHeading
-          eyebrow="TODAY"
+          eyebrow="Today"
           title="Dashboard"
           hint={`${monthLabel(thisMonth)} snapshot · updated live`}
           icon={IndianRupee}
@@ -949,7 +951,7 @@ export function DashboardTab() {
             <LayoutParts sectionId="home.today-numbers" className="space-y-3">
               <LayoutPart id="home.today-numbers.heading">
                 <SectionHeading
-                  eyebrow="RIGHT NOW"
+                  eyebrow="Right now"
                   title="Today's headline numbers"
                 />
               </LayoutPart>
@@ -995,7 +997,7 @@ export function DashboardTab() {
             <LayoutParts sectionId="home.month-compare" className="space-y-3">
               <LayoutPart id="home.month-compare.heading">
                 <SectionHeading
-                  eyebrow="THIS MONTH"
+                  eyebrow="This month"
                   title={`${monthLabel(thisMonth)} vs ${monthLabel(prevMonthKey(thisMonth))}`}
                   icon={TrendingUp}
                 />
@@ -1030,7 +1032,7 @@ export function DashboardTab() {
         <LayoutSection id="home.trend-14d">
           <section className="space-y-3">
             <SectionHeading
-              eyebrow="TRENDS"
+              eyebrow="Trends"
               title="Collected vs expenses · last 14 days"
             />
             <Card className="frost">
@@ -1069,94 +1071,104 @@ export function DashboardTab() {
             <LayoutParts sectionId="home.cash-drawer" className="space-y-3">
               <LayoutPart id="home.cash-drawer.heading">
                 <SectionHeading
-                  eyebrow="CASH DRAWER"
+                  eyebrow="Cash drawer"
                   title="Cash in drawer today"
                   icon={PiggyBank}
                 />
               </LayoutPart>
               <LayoutPart id="home.cash-drawer.drawer">
-                <Card className="frost">
-                  <CardContent className="p-4">
-                    <div className="frost-well rounded-xl p-4">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0 flex-1">
-                          <p
+                {isStaff() ? (
+                  <StaffDayClose
+                    day={today}
+                    expectedInDrawer={cashReconciliation.expectedInDrawer}
+                    closed={!!todayClose}
+                  />
+                ) : (
+                  <Card className="frost">
+                    <CardContent className="p-4">
+                      <div className="frost-well rounded-xl p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <p
+                              className={cn(
+                                "stat-hero",
+                                cashReconciliation.expectedInDrawer < 0
+                                  ? "text-destructive"
+                                  : "text-success",
+                              )}
+                            >
+                              {money(cashReconciliation.expectedInDrawer)}
+                            </p>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {money(cashReconciliation.cashCollectedToday)}{" "}
+                              cash collected −{" "}
+                              {money(cashReconciliation.cashExpensesToday)} cash
+                              expenses −{" "}
+                              {money(cashReconciliation.cashRefundsToday)} cash
+                              refunds today. Count the till against this at
+                              closing.
+                            </p>
+                          </div>
+                          <DayCloseDialog
+                            day={today}
+                            expectedInDrawer={
+                              cashReconciliation.expectedInDrawer
+                            }
+                            existing={todayClose}
+                          />
+                        </div>
+                        {todayClose &&
+                          todayClose.expectedInDrawer !==
+                            rupees(cashReconciliation.expectedInDrawer) && (
+                            <p className="mt-3 text-xs text-destructive">
+                              Changed after closing: saved{" "}
+                              {money(todayClose.expectedInDrawer)}, now{" "}
+                              {money(cashReconciliation.expectedInDrawer)}. Use
+                              Edit closing to update.
+                            </p>
+                          )}
+                        {todayClose && (
+                          <div
                             className={cn(
-                              "stat-hero",
-                              cashReconciliation.expectedInDrawer < 0
-                                ? "text-destructive"
-                                : "text-success",
+                              "mt-3 rounded-lg border px-3 py-2 text-xs",
+                              todayClose.variance === 0
+                                ? "border-success/40 text-success"
+                                : "border-destructive/40 text-destructive",
                             )}
                           >
-                            {money(cashReconciliation.expectedInDrawer)}
-                          </p>
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            {money(cashReconciliation.cashCollectedToday)} cash
-                            collected −{" "}
-                            {money(cashReconciliation.cashExpensesToday)} cash
-                            expenses −{" "}
-                            {money(cashReconciliation.cashRefundsToday)} cash
-                            refunds today. Count the till against this at
-                            closing.
-                          </p>
-                        </div>
-                        <DayCloseDialog
-                          day={today}
-                          expectedInDrawer={cashReconciliation.expectedInDrawer}
-                          existing={todayClose}
-                        />
-                      </div>
-                      {todayClose &&
-                        todayClose.expectedInDrawer !==
-                          rupees(cashReconciliation.expectedInDrawer) && (
-                          <p className="mt-3 text-xs text-destructive">
-                            Changed after closing: saved{" "}
-                            {money(todayClose.expectedInDrawer)}, now{" "}
-                            {money(cashReconciliation.expectedInDrawer)}. Use
-                            Edit closing to update.
-                          </p>
+                            Day closed at{" "}
+                            {new Date(todayClose.closedAt).toLocaleTimeString(
+                              "en-IN",
+                              { hour: "2-digit", minute: "2-digit" },
+                            )}{" "}
+                            · counted {money(todayClose.countedCash)}
+                            {todayClose.variance !== 0 &&
+                              ` · ${todayClose.variance > 0 ? "over" : "short"} by ${money(
+                                Math.abs(todayClose.variance),
+                              )}`}
+                            {todayClose.note ? ` · "${todayClose.note}"` : ""}
+                          </div>
                         )}
-                      {todayClose && (
-                        <div
-                          className={cn(
-                            "mt-3 rounded-lg border px-3 py-2 text-xs",
-                            todayClose.variance === 0
-                              ? "border-success/40 text-success"
-                              : "border-destructive/40 text-destructive",
-                          )}
-                        >
-                          Day closed at{" "}
-                          {new Date(todayClose.closedAt).toLocaleTimeString(
-                            "en-IN",
-                            { hour: "2-digit", minute: "2-digit" },
-                          )}{" "}
-                          · counted {money(todayClose.countedCash)}
-                          {todayClose.variance !== 0 &&
-                            ` · ${todayClose.variance > 0 ? "over" : "short"} by ${money(
-                              Math.abs(todayClose.variance),
-                            )}`}
-                          {todayClose.note ? ` · "${todayClose.note}"` : ""}
-                        </div>
-                      )}
-                    </div>
-                    {pastChanged.map(({ close, now }) => (
-                      <div
-                        key={close.id}
-                        className="mt-2 flex items-center justify-between gap-2 text-xs text-destructive"
-                      >
-                        <span>
-                          {close.day} changed after closing: saved{" "}
-                          {money(close.expectedInDrawer)}, now {money(now)}.
-                        </span>
-                        <DayCloseDialog
-                          day={close.day}
-                          expectedInDrawer={now}
-                          existing={close}
-                        />
                       </div>
-                    ))}
-                  </CardContent>
-                </Card>
+                      {pastChanged.map(({ close, now }) => (
+                        <div
+                          key={close.id}
+                          className="mt-2 flex items-center justify-between gap-2 text-xs text-destructive"
+                        >
+                          <span>
+                            {close.day} changed after closing: saved{" "}
+                            {money(close.expectedInDrawer)}, now {money(now)}.
+                          </span>
+                          <DayCloseDialog
+                            day={close.day}
+                            expectedInDrawer={now}
+                            existing={close}
+                          />
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
+                )}
               </LayoutPart>
             </LayoutParts>
           </section>
@@ -1164,7 +1176,7 @@ export function DashboardTab() {
 
         <LayoutSection id="home.profit-trend">
           <section className="space-y-3">
-            <SectionHeading eyebrow="TRENDS" title="Profit trend · 6 months" />
+            <SectionHeading eyebrow="Trends" title="Profit trend · 6 months" />
             <Card className="frost">
               <CardContent className="h-64 px-2 pt-4">
                 <ResponsiveContainer width="100%" height="100%">
@@ -1222,7 +1234,7 @@ export function DashboardTab() {
             <LayoutParts sectionId="home.collect-now" className="space-y-3">
               <LayoutPart id="home.collect-now.heading">
                 <SectionHeading
-                  eyebrow="COLLECTIONS"
+                  eyebrow="Collections"
                   title="Collect now"
                   hint={`${money(totals.totalDue)} outstanding`}
                   action={
@@ -1286,7 +1298,7 @@ export function DashboardTab() {
                               {row.kind === "bill" ? "Bill" : "Turf"}
                             </Badge>
 
-                            <p className="text-sm font-bold text-destructive">
+                            <p className="text-sm font-semibold text-destructive">
                               {money(row.due)}
                             </p>
                             <CollectAmountInput

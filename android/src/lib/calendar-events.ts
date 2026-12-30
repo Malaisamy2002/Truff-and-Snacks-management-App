@@ -1,3 +1,4 @@
+import { requireOwner } from "@/lib/auth/permissions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   db,
@@ -404,6 +405,7 @@ export function useDeleteCalendarEvent() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
+      requireOwner();
       if (id.includes("@")) await saveException(id, "cancelled", null);
       else
         await db.calendar_events.update(id, {

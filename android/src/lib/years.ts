@@ -1,3 +1,4 @@
+import { requireOwner } from "@/lib/auth/permissions";
 import Dexie from "dexie";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -273,6 +274,7 @@ export async function distinctYears(): Promise<number[]> {
 
 /** Deletes every row of one year from the dated tables. Returns rows removed. */
 export async function deleteYear(year: number, expectedFingerprint?: string) {
+  requireOwner();
   let removed = 0;
 
   // Tab entries are part of the year archive, but an open tab may still use

@@ -1,3 +1,5 @@
+import { checkStaffExpense } from "@/lib/auth/limits";
+import { isStaff, ownerOnly, requireOwner } from "@/lib/auth/permissions";
 import { isLive } from "./record-state";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -193,6 +195,25 @@ export async function updateBillStatus({
    * received amount is paid back to the customer (see below). */
   refund?: { refund_mode?: "Cash" | "UPI" };
 }) {
+  if (isStaff()) {
+    // Staff may take money in, never take it back or rewrite how it was paid.
+    if (status === "unpaid" || refund) requireOwner();
+    const bill = (await db.bills.get(id)) as unknown as Bill | undefined;
+    if (!bill) throw new Error("Bill not found");
+    const held = billCollected(bill);
+    const next =
+      status === "paid"
+        ? billGrossTotal(bill)
+        : status === "partial"
+          ? amount_paid
+          : 0;
+    const modeRewrite =
+      held > 0 &&
+      next <= held &&
+      payment_mode !== undefined &&
+      payment_mode !== bill.payment_mode;
+    if (next < held || modeRewrite) requireOwner();
+  }
   if (status === "partial") {
     const current = await db.bills.get(id);
     if (!current) throw new Error("Bill not found");
@@ -285,14 +306,14 @@ export function useUpdateBill() {
 export function useDeleteBill() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: ownerOnly(async (id: string) => {
       // Deleting a merged bill must put every due back exactly where it came
       // from: sources released, the bill's own tab charge reversed, each
       // source's `merge_reverse` row re-charged. unmergeBill() does all of
       // that in one transaction (see lib/merge.ts) — a plain delete used to
       // orphan the sources and make the money vanish from the reports.
       await unmergeBill(id, { deleteBill: true });
-    },
+    }, "Delete a bill"),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["bills"] });
       qc.invalidateQueries({ queryKey: ["turf_bookings"] });
@@ -337,17 +358,20 @@ export const VOID_QUERY_KEYS = [
 export function useVoidBill() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (
-      input:
-        string | { id: string; scope?: CancelScope; money?: MoneyDecision },
-    ) => {
-      const { id, scope, money } =
-        typeof input === "string" ? { id: input } : input;
-      await cancelInvoice(id, {
-        ...(scope ? { scope } : {}),
-        ...(money ? { money } : {}),
-      });
-    },
+    mutationFn: ownerOnly(
+      async (
+        input:
+          string | { id: string; scope?: CancelScope; money?: MoneyDecision },
+      ) => {
+        const { id, scope, money } =
+          typeof input === "string" ? { id: input } : input;
+        await cancelInvoice(id, {
+          ...(scope ? { scope } : {}),
+          ...(money ? { money } : {}),
+        });
+      },
+      "Void a bill",
+    ),
     onSuccess: () => {
       for (const key of VOID_QUERY_KEYS)
         qc.invalidateQueries({ queryKey: [key] });
@@ -359,9 +383,9 @@ export function useVoidBill() {
 export function useUnmergeBill() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: ownerOnly(async (id: string) => {
       await unmergeBill(id);
-    },
+    }, "Unmerge a bill"),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["bills"] });
       qc.invalidateQueries({ queryKey: ["turf_bookings"] });
@@ -385,6 +409,7 @@ export function useAddExpense() {
       note: string;
       amount: number;
     }) => {
+      checkStaffExpense(payload);
       const now = nowIso();
       await db.expenses.add({
         id: newId(),
@@ -409,9 +434,9 @@ export function useAddExpense() {
 export function useDeleteExpense() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: ownerOnly(async (id: string) => {
       await db.expenses.delete(id);
-    },
+    }, "Delete an expense"),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["expenses"] });
       qc.invalidateQueries({ queryKey: ["expenses_v2"] });
@@ -964,7 +989,7 @@ export function useCleanupDuplicateCustomers() {
 export function useDeleteCustomer() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: ownerOnly(async (id: string) => {
       await db.transaction(
         "rw",
         [db.customers, db.teams, db.team_players, db.calendar_events],
@@ -990,7 +1015,7 @@ export function useDeleteCustomer() {
           await db.customers.delete(id);
         },
       );
-    },
+    }, "Delete a customer"),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["customers"] });
       qc.invalidateQueries({ queryKey: ["teams"] });
@@ -1206,7 +1231,7 @@ export async function mergeCustomersAtomic(payload: MergeCustomersInput) {
 export function useMergeCustomers() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: mergeCustomersAtomic,
+    mutationFn: ownerOnly(mergeCustomersAtomic, "Merge customers"),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["customers"] });
       qc.invalidateQueries({ queryKey: ["bills"] });

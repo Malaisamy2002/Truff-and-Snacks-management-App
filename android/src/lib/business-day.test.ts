@@ -83,7 +83,9 @@ describe("one-time data upgrade (Dexie v19 -> v20)", () => {
       const req = indexedDB.open("turf-ledger", 190);
       req.onupgradeneeded = () => {
         const idb = req.result;
-        for (const t of db.tables) {
+        for (const t of db.tables.filter(
+          (x) => !["auth_users", "activity_log"].includes(x.name),
+        )) {
           const kp = t.schema.primKey.keyPath;
           const store = kp
             ? idb.createObjectStore(t.name, { keyPath: kp as string })
@@ -121,7 +123,7 @@ describe("one-time data upgrade (Dexie v19 -> v20)", () => {
     const dates = Object.fromEntries(
       (await db.turf_bookings.toArray()).map((b) => [b.id, b.booking_date]),
     );
-    expect(db.verno).toBe(20);
+    expect(db.verno).toBe(22);
     expect(dates).toEqual({
       early: "2026-10-10", // 2 AM on the 11th = after the 10th's night
       midnight: "2026-10-10",

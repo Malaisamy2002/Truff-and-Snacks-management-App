@@ -730,6 +730,10 @@ class LedgerDB extends Dexie {
             if (moved !== row) row.booking_date = moved.booking_date;
           }),
       );
+
+    // v21: login accounts. Kept out of DATA_TABLES, so never in backups.
+    this.version(21).stores({ auth_users: "id, &email, role" });
+    this.version(22).stores({ activity_log: "id, at" });
   }
 }
 

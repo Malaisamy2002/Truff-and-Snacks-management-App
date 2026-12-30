@@ -58,7 +58,7 @@ export function TodaySummaryCard() {
     <Card className="frost">
       <CardContent className="space-y-4 p-5">
         <SectionHeading
-          eyebrow="TODAY"
+          eyebrow="Today"
           title="Today at a glance"
           icon={CalendarDays}
         />

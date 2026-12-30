@@ -171,6 +171,26 @@ export function storedTurfAmount(b: {
   return rupees((b.hours ?? 0) * (b.rate_per_hour ?? 0) * bookingCourts(b));
 }
 
+/**
+ * The price an edit must keep: what was booked, while the slot rate, duration
+ * and number of courts are unchanged. Null means price it at today's rate.
+ */
+export function keptTurfAmount(
+  booked:
+    | (Parameters<typeof storedTurfAmount>[0] & { slot_name?: string | null })
+    | undefined,
+  now: { slot_name: string; hours: number; courts: number },
+): number | null {
+  if (
+    !booked ||
+    booked.slot_name !== now.slot_name ||
+    booked.hours !== now.hours ||
+    bookingCourts(booked) !== now.courts
+  )
+    return null;
+  return storedTurfAmount(booked);
+}
+
 /** Effective per-court hourly rate to store on a booking (0 when no hours). */
 export const effectiveRatePerHour = (
   turfAmount: number,

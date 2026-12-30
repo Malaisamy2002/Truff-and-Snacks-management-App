@@ -346,6 +346,7 @@ export const LAYOUT_REGISTRY: TabDef[] = [
         label: "Bills & printing",
         kind: "form",
       },
+      { id: "settings.users", label: "Users & login", kind: "panel" },
       { id: "settings.whatsapp", label: "WhatsApp summary", kind: "panel" },
       { id: "settings.snack-combos", label: "Snack combos", kind: "table" },
       { id: "settings.monthly-report", label: "Monthly report", kind: "panel" },

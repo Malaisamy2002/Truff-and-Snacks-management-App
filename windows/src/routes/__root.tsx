@@ -19,13 +19,14 @@ import { recoverPendingNativeRestoreSessions } from "@/lib/backup";
 import { migrateReceiptBlobsToDisk } from "@/lib/receipt-storage";
 import { recoverPendingTelegramRestoreSessions } from "@/lib/telegram-backup";
 import { ArrangeModeProvider } from "@/lib/arrange-mode";
+import { AuthGate } from "@/components/auth/AuthGate";
 import { ArrangeToolbar } from "@/components/app/ArrangeToolbar";
 
 function NotFoundComponent() {
   return (
     <div className="flex min-h-dvh items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
-        <h1 className="text-7xl font-bold text-foreground">404</h1>
+        <h1 className="text-7xl font-semibold text-foreground">404</h1>
         <h2 className="mt-4 text-xl font-semibold text-foreground">
           Page not found
         </h2>
@@ -205,8 +206,10 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <ArrangeModeProvider>
         {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-        <Outlet />
-        <ArrangeToolbar />
+        <AuthGate>
+          <Outlet />
+          <ArrangeToolbar />
+        </AuthGate>
         <Toaster
           // Bottom-centre, not bottom-right: the right-hand corner holds the
           // scroll button, the shortcuts hint and (on Sell) the docked cart

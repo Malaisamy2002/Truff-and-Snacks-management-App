@@ -40,7 +40,9 @@ describe("R19 migration double-check", () => {
       (n) =>
         !(DATA_TABLES as readonly string[]).includes(n) &&
         n !== "receipts" &&
-        n !== "receipt_hashes",
+        n !== "receipt_hashes" &&
+        n !== "auth_users" &&
+        n !== "activity_log", // accounts stay on the device
     );
     expect(missing).toEqual([]);
   });

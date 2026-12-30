@@ -1,3 +1,4 @@
+import { staffMaySee } from "@/lib/auth/limits";
 import { Children, isValidElement, type ReactNode } from "react";
 import {
   usePartOrder,
@@ -28,6 +29,8 @@ export function LayoutSection({
   const { visible } = useTabSectionOrder(derivedTab);
   const arrange = useArrangeMode();
   const framed = useAlreadyFramed();
+
+  if (!staffMaySee(id)) return null;
 
   if (arrange.on) {
     if (framed) return <>{children}</>;

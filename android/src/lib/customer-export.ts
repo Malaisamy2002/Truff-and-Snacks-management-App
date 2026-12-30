@@ -1,3 +1,4 @@
+import { requireOwner } from "@/lib/auth/permissions";
 import { toast } from "sonner";
 import { localDateStr } from "./utils";
 import {
@@ -217,6 +218,7 @@ export async function exportCustomers(
   scope: "all" | "selected" = "all",
   profile: CustomerExportProfile = "full",
 ): Promise<boolean> {
+  requireOwner();
   if (rows.length === 0) {
     toast.info("No customers to export");
     return false;

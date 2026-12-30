@@ -222,7 +222,7 @@ function ThemeMiniPreview({
         style={{ background: v("--card"), borderColor: v("--border") }}
       >
         <div
-          className="text-[0.625rem] uppercase tracking-wider"
+          className="text-[0.625rem]"
           style={{ color: v("--muted-foreground") }}
         >
           Collected today

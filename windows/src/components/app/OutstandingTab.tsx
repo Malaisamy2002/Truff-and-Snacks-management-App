@@ -214,7 +214,7 @@ export function OutstandingTab() {
   return (
     <div className="space-y-6">
       <SectionHeading
-        eyebrow="BILLS & MONEY"
+        eyebrow="Bills & money"
         title="Outstanding"
         icon={HandCoins}
       />
@@ -252,7 +252,7 @@ export function OutstandingTab() {
 
         <LayoutSection id="dues.new-due">
           <section className="space-y-3">
-            <SectionHeading eyebrow="LOG" title="New due" icon={Receipt} />
+            <SectionHeading eyebrow="Log" title="New due" icon={Receipt} />
             <NewDueCard />
           </section>
         </LayoutSection>
@@ -262,7 +262,7 @@ export function OutstandingTab() {
             <LayoutParts sectionId="dues.open-tabs" className="space-y-3">
               <LayoutPart id="dues.open-tabs.toolbar" className="space-y-3">
                 <SectionHeading
-                  eyebrow="COLLECT"
+                  eyebrow="Collect"
                   title="Outstanding balances"
                   icon={HandCoins}
                   action={

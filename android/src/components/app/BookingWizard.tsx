@@ -89,6 +89,9 @@ export function BookingWizard({
   notes,
   onNotesChange,
   total,
+  taxAmount = 0,
+  taxLines = [],
+  priceKept = false,
   balance,
   onSubmit,
   submitting,
@@ -129,6 +132,11 @@ export function BookingWizard({
   notes: string;
   onNotesChange: (v: string) => void;
   total: number;
+  /** Tax added on top of `total`. */
+  taxAmount?: number;
+  taxLines?: { label: string; value: number }[] | undefined;
+  /** The booked price is being kept although the rate has since changed. */
+  priceKept?: boolean;
   balance: number;
   onSubmit: () => void;
   submitting: boolean;
@@ -274,6 +282,8 @@ export function BookingWizard({
               {courts} court
               {courts > 1 ? "s" : ""} ·{" "}
               <span className="font-medium">{money(turfAmount)}</span>
+              {priceKept && " (booked price)"}
+              {taxAmount > 0 && ` · ${money(total + taxAmount)} with tax`}
             </p>
           )}
         </div>
@@ -309,6 +319,7 @@ export function BookingWizard({
                 />
                 <p className="text-xs text-muted-foreground">
                   Combined total {money(gross)} · after discount {money(total)}
+                  {taxAmount > 0 && ` · ${money(total + taxAmount)} with tax`}
                 </p>
               </div>
               <div className="space-y-1">
@@ -339,9 +350,19 @@ export function BookingWizard({
                 <span>− {money(discountValue)}</span>
               </div>
             )}
+            {taxAmount > 0 &&
+              (taxLines.length
+                ? taxLines
+                : [{ label: "Tax", value: taxAmount }]
+              ).map((line, i) => (
+                <div key={i} className="flex justify-between">
+                  <span>{line.label}</span>
+                  <span>{money(line.value)}</span>
+                </div>
+              ))}
             <div className="flex justify-between border-t pt-1.5 font-semibold">
               <span>Total</span>
-              <span>{money(total)}</span>
+              <span>{money(total + taxAmount)}</span>
             </div>
           </div>
 
@@ -356,6 +377,11 @@ export function BookingWizard({
                 }
                 placeholder="0"
               />
+              {Number(form.advance_paid) > total + taxAmount && (
+                <p role="alert" className="text-xs text-destructive">
+                  More than the total of {money(total + taxAmount)}.
+                </p>
+              )}
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Balance</Label>
@@ -363,7 +389,10 @@ export function BookingWizard({
                 readOnly
                 disabled
                 value={money(balance)}
-                className={cn(balance > 0 && "!text-destructive font-semibold")}
+                className={cn(
+                  "disabled:opacity-100",
+                  balance > 0 && "!text-destructive font-semibold",
+                )}
               />
             </div>
             <div className="space-y-1">

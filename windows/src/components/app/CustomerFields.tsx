@@ -103,7 +103,7 @@ export function CustomerFields({
 
   const dropdown = (field: "name" | "phone") =>
     open === field ? (
-      <div className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-xl border bg-popover shadow-lg animate-in fade-in-0 zoom-in-95">
+      <div className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-xl border bg-popover shadow-md animate-in fade-in-0 zoom-in-95">
         <div className="flex items-center gap-2 border-b px-3 py-2 text-xs text-muted-foreground">
           <Search className="size-3.5" />
           {field === "phone" ? "Saved phone numbers" : "Saved customers"}

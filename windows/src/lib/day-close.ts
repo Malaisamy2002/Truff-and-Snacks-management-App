@@ -1,3 +1,4 @@
+import { requireOwner } from "./auth/permissions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   db,
@@ -169,6 +170,8 @@ export async function closeDay(payload: CloseDayInput): Promise<DayClose> {
     // Amending an existing close: record what it held right before this
     // write overwrites it. Both writes are one atomic unit, so a crash or
     // quota error cannot leave the new close without its audit history.
+    // Staff count once; changing a saved count is for the Owner.
+    if (existing) requireOwner();
     if (existing) {
       const historyRow: DayCloseHistoryRow = {
         id: newId(),

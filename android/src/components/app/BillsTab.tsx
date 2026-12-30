@@ -370,7 +370,7 @@ export function BillsTab() {
 
   return (
     <div className="space-y-6">
-      <SectionHeading eyebrow="BILLS & MONEY" title="Bills" icon={Receipt} />
+      <SectionHeading eyebrow="Bills & money" title="Bills" icon={Receipt} />
 
       <MergeBillDialog />
       <CustomerDetailDialog
@@ -386,7 +386,7 @@ export function BillsTab() {
 
         <LayoutSection id="bills.search-filter">
           <section className="space-y-3">
-            <SectionHeading eyebrow="FILTER" title="Search & filter" />
+            <SectionHeading eyebrow="Filter" title="Search & filter" />
             <Card className="frost">
               <CardContent className="space-y-3 pt-5">
                 <LayoutParts
@@ -533,7 +533,7 @@ export function BillsTab() {
               <LayoutParts sectionId="bills.ledger" className="space-y-3">
                 <LayoutPart id="bills.ledger.heading">
                   <SectionHeading
-                    eyebrow="LEDGER"
+                    eyebrow="Ledger"
                     title="Pending by customer"
                     icon={Users}
                     action={
@@ -627,7 +627,7 @@ export function BillsTab() {
 
               <LayoutPart id="bills.list.heading">
                 {pageBills.length > 0 && (
-                  <SectionHeading eyebrow="INVOICES" title="All bills" />
+                  <SectionHeading eyebrow="Invoices" title="All bills" />
                 )}
               </LayoutPart>
 

@@ -273,7 +273,7 @@ export function LoadTestCard() {
             <div className="space-y-1">
               <div className="h-2 overflow-hidden rounded-full bg-muted">
                 <div
-                  className="h-full bg-primary transition-all"
+                  className="h-full bg-primary transition-[color,background-color,border-color,box-shadow,opacity,transform]"
                   style={{
                     width: `${Math.round((progress.month / progress.months) * 100)}%`,
                   }}
