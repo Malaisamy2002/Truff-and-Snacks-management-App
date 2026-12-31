@@ -18,10 +18,30 @@ vi.mock("@/lib/auth/google", () => ({
   sendRecoveryCode: vi.fn(async () => {}),
 }));
 
+const device = vi.hoisted(() => ({
+  native: false,
+  keys: new Map<string, string>(),
+}));
+vi.mock("@/lib/desktop", async (original) => ({
+  ...(await original<object>()),
+  isDesktop: () => device.native,
+  isAndroid: () => false,
+}));
+vi.mock("@/lib/auth/secure-store", () => ({
+  secretStore: {
+    get: async (n: string) => device.keys.get(n) ?? null,
+    set: async (n: string, v: string) => void device.keys.set(n, v),
+  },
+}));
+vi.mock("@/lib/auth/link", async (original) => ({
+  ...(await original<object>()),
+  join: async () => {},
+}));
+
 import { AuthGate } from "./AuthGate";
 import { UsersCard } from "./UsersCard";
 import { StaffDayClose } from "@/components/app/StaffDayClose";
-import { users } from "@/lib/auth/accounts";
+import { setPassword, users } from "@/lib/auth/accounts";
 import { setRole } from "@/lib/auth/permissions";
 
 (
@@ -79,6 +99,8 @@ beforeEach(async () => {
   await users().clear();
   localStorage.clear();
   google.email = "o@x.com";
+  device.native = false;
+  device.keys.clear();
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -141,6 +163,75 @@ describe("login screens", () => {
       (b) => b.textContent === "I have saved them",
     )!;
     expect(done.disabled).toBe(true);
+  }, 30_000);
+
+  it("lets only the main Owner reset a lost login key", async () => {
+    device.native = true;
+    await users().add({
+      id: "1",
+      email: "hash",
+      email_sealed: "v1:AAAA",
+      name: "v1:AAAA",
+      role: "owner",
+      google_sub: null,
+      password_hash: null,
+      recovery_hash: null,
+      backup_hashes: [],
+      active: true,
+      failed_count: 0,
+      locked_until: 0,
+    });
+    render(<AuthGate>app</AuthGate>);
+    await until(() => expect(text()).toContain("Reset login"));
+
+    google.email = "s@x.com";
+    await press("Reset with Google");
+    await until(() => expect(text()).toContain("Only the main Owner"));
+    expect(await users().count()).toBe(1);
+
+    google.email = "o@x.com";
+    await press("Reset with Google");
+    await until(() => expect(text()).toContain("create a password"));
+    const [row] = await users().toArray();
+    expect(row!.email).not.toBe("o@x.com");
+    expect(row!.email_sealed).toBeTruthy();
+  }, 30_000);
+
+  it("lets nobody in on a device removed from the shared list", async () => {
+    await users().add({
+      id: "1",
+      email: "o@x.com",
+      name: "Boss",
+      role: "owner",
+      google_sub: null,
+      password_hash: null,
+      recovery_hash: null,
+      backup_hashes: [],
+      active: true,
+      failed_count: 0,
+      locked_until: 0,
+    });
+    await setPassword("1", "blue mango river stone");
+    device.native = true;
+    device.keys.set(
+      "auth-device",
+      JSON.stringify({
+        deviceId: "d",
+        deviceKey: "k",
+        lastPull: Date.now(),
+        removed: true,
+      }),
+    );
+    render(<AuthGate>inside the app</AuthGate>);
+    await press("BBossOwner");
+    type("Password or code", "blue mango river stone");
+    await press("Sign in");
+    await until(() => expect(text()).toContain("removed from the shared list"));
+    expect(text()).not.toContain("inside the app");
+
+    await press("Sign in with Google");
+    await until(() => expect(text()).toContain("removed from the shared list"));
+    expect(text()).not.toContain("create a password");
   }, 30_000);
 
   it("never shows Staff the expected cash", () => {

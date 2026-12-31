@@ -1,6 +1,7 @@
 import Dexie, { type Transaction } from "dexie";
 import { db } from "@/lib/localdb";
 import { pinApproved } from "./permissions";
+import { nameOf } from "./user-crypto";
 
 export type Activity = {
   id: string;
@@ -194,7 +195,7 @@ export function watchActivity(): void {
   // Account changes. Password and PIN hashes are never written to the log.
   const people = db.table<Row, string>("auth_users");
   people.hook("creating", (_key, row, trans) => {
-    record(trans, "auth_users", "added", String(row["name"]));
+    record(trans, "auth_users", "added", nameOf(row));
   });
   people.hook("updating", (mods, _key, row, trans) => {
     const m = mods as Row;
@@ -210,7 +211,7 @@ export function watchActivity(): void {
         trans,
         "auth_users",
         "changed",
-        `${row["name"]}: ${notes.join(", ")}`,
+        `${nameOf(row)}: ${notes.join(", ")}`,
       );
   });
 }

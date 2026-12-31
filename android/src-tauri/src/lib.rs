@@ -55,6 +55,8 @@ const ALLOWED_ACCOUNTS: &[&str] = &[
     "telegram-backup-token",
     "telegram-backup-extra-tokens",
     "backup-passphrase",
+    "auth-db-key",
+    "auth-device",
 ];
 
 #[cfg(not(target_os = "android"))]

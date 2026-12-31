@@ -85,7 +85,7 @@ it("keeps a booked price until the rate, duration or courts change", () => {
 it.each(["expired_token", "invalid_grant"])(
   "calls %s an expired code, not a refusal",
   async (error) => {
-    Object.assign(CONFIG, { clientId: "c", clientSecret: "s" });
+    Object.assign(CONFIG, { clientId: "c", scriptUrl: "u" });
     fetchMock
       .mockResolvedValueOnce({
         json: async () => ({
@@ -94,7 +94,7 @@ it.each(["expired_token", "invalid_grant"])(
           expires_in: "60",
         }),
       })
-      .mockResolvedValueOnce({ json: async () => ({ error }) });
+      .mockResolvedValueOnce({ json: async () => ({ pending: error }) });
     await expect(
       googleSignIn(vi.fn(), new AbortController().signal),
     ).rejects.toThrow("The code expired");

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { checkPin } from "@/lib/auth/accounts";
+import { approvers, checkPin, type AuthUser } from "@/lib/auth/accounts";
 import { noteInterrupted, setApprover } from "@/lib/auth/permissions";
 import { isolate } from "@/lib/auth/isolate";
 
@@ -16,6 +16,8 @@ export function PinPrompt() {
   const [pin, setPin] = useState("");
   const [action, setAction] = useState("");
   const [error, setError] = useState("");
+  const [owners, setOwners] = useState<AuthUser[]>([]);
+  const [ownerId, setOwnerId] = useState("");
 
   useEffect(() => {
     setApprover(
@@ -27,6 +29,10 @@ export function PinPrompt() {
           setPin("");
           setError("");
           setOpen(true);
+          void approvers().then((list) => {
+            setOwners(list);
+            setOwnerId(list[0]?.id ?? "");
+          });
         }),
     );
     return () => {
@@ -68,7 +74,7 @@ export function PinPrompt() {
         onSubmit={async (e) => {
           e.preventDefault();
           try {
-            if (await checkPin(pin)) finish(true);
+            if (await checkPin(pin, ownerId || undefined)) finish(true);
             else {
               setPin("");
               setError("Wrong PIN.");
@@ -80,13 +86,31 @@ export function PinPrompt() {
       >
         <p className="font-medium">Owner approval</p>
         <p className="text-sm text-muted-foreground">{action}</p>
+        {owners.length > 1 && (
+          <select
+            aria-label="Approving Owner"
+            className="h-9 rounded-md border bg-background px-2 text-sm"
+            value={ownerId}
+            onChange={(e) => {
+              setOwnerId(e.target.value);
+              setPin("");
+              setError("");
+            }}
+          >
+            {owners.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name}
+              </option>
+            ))}
+          </select>
+        )}
         <Input
           autoFocus
           type="password"
           inputMode="numeric"
-          maxLength={6}
+          maxLength={8}
           aria-label="Owner PIN"
-          placeholder="6-digit PIN"
+          placeholder="Owner PIN"
           value={pin}
           onChange={(e) => setPin(e.target.value)}
         />
@@ -95,7 +119,7 @@ export function PinPrompt() {
             {error}
           </p>
         )}
-        <Button type="submit" disabled={pin.length !== 6}>
+        <Button type="submit" disabled={pin.length !== 8 && pin.length !== 6}>
           Approve
         </Button>
         <Button type="button" variant="ghost" onClick={() => finish(false)}>

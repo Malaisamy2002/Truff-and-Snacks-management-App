@@ -1,11 +1,26 @@
 import { fetch } from "@tauri-apps/plugin-http";
 
 const env = import.meta.env;
+export const SETUP_KEY = "auth-setup";
+const saved = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(SETUP_KEY) ?? "{}") as Record<
+      string,
+      string
+    >;
+  } catch {
+    return {};
+  }
+})();
+/** Saved setup wins; build-time values still work for older installs. */
 export const CONFIG = {
-  clientId: (env["VITE_GOOGLE_CLIENT_ID"] ?? "") as string,
-  clientSecret: (env["VITE_GOOGLE_CLIENT_SECRET"] ?? "") as string,
-  ownerEmail: ((env["VITE_OWNER_EMAIL"] ?? "") as string).toLowerCase(),
-  scriptUrl: (env["VITE_RECOVERY_SCRIPT_URL"] ?? "") as string,
+  clientId: (saved["clientId"] ?? env["VITE_GOOGLE_CLIENT_ID"] ?? "") as string,
+  ownerEmail: String(
+    saved["ownerEmail"] ?? env["VITE_OWNER_EMAIL"] ?? "",
+  ).toLowerCase(),
+  scriptUrl: (saved["scriptUrl"] ??
+    env["VITE_RECOVERY_SCRIPT_URL"] ??
+    "") as string,
 };
 export const isConfigured = () => Object.values(CONFIG).every(Boolean);
 
@@ -72,22 +87,29 @@ export async function googleSignIn(
   while (Date.now() < end) {
     await pause(wait * 1000, signal);
     if (signal.aborted) throw new Error("Cancelled.");
-    const t = await post("https://oauth2.googleapis.com/token", {
-      client_id: CONFIG.clientId,
-      client_secret: CONFIG.clientSecret,
-      device_code: start["device_code"],
-      grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+    // The script holds the client secret and finishes the sign-in.
+    const t = await fetch(CONFIG.scriptUrl, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({
+        action: "token",
+        deviceCode: start["device_code"],
+      }),
+    })
+      .then((res) => res.json() as Promise<Record<string, string>>)
       // A short network drop must not throw the code away.
-    }).catch((): Record<string, string> => ({
-      error: "authorization_pending",
-    }));
+      .catch((): Record<string, string> => ({
+        pending: "authorization_pending",
+      }));
     if (t["id_token"]) return readIdToken(t["id_token"], CONFIG.clientId);
-    if (t["error"] === "slow_down") wait += 5;
-    else if (t["error"] === "access_denied")
+    if (t["ok"] === (false as unknown))
+      throw new Error("The login script is not set up.");
+    const problem = t["pending"];
+    if (problem === "slow_down") wait += 5;
+    else if (problem === "access_denied")
       throw new Error("Google sign-in was refused.");
-    else if (t["error"] === "expired_token" || t["error"] === "invalid_grant")
-      break;
-    else if (t["error"] !== "authorization_pending")
+    else if (problem === "expired_token" || problem === "invalid_grant") break;
+    else if (problem !== "authorization_pending")
       throw new Error("Google sign-in failed. Try again.");
   }
   throw new Error("The code expired. Try again.");

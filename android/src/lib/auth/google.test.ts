@@ -26,14 +26,14 @@ const start = {
 
 beforeEach(() => {
   fetchMock.mockReset();
-  Object.assign(CONFIG, { clientId: "cid", clientSecret: "s" });
+  Object.assign(CONFIG, { clientId: "cid", scriptUrl: "u" });
 });
 
 describe("Google sign-in", () => {
   it("shows the code, waits for approval and returns the person", async () => {
     fetchMock
       .mockResolvedValueOnce(reply(start))
-      .mockResolvedValueOnce(reply({ error: "authorization_pending" }))
+      .mockResolvedValueOnce(reply({ pending: "authorization_pending" }))
       .mockResolvedValueOnce(reply({ id_token: token(good) }));
     const show = vi.fn();
     const who = await googleSignIn(show, new AbortController().signal);
@@ -44,7 +44,7 @@ describe("Google sign-in", () => {
   it("stops when refused or cancelled", async () => {
     fetchMock
       .mockResolvedValueOnce(reply(start))
-      .mockResolvedValueOnce(reply({ error: "access_denied" }));
+      .mockResolvedValueOnce(reply({ pending: "access_denied" }));
     await expect(
       googleSignIn(vi.fn(), new AbortController().signal),
     ).rejects.toThrow("refused");

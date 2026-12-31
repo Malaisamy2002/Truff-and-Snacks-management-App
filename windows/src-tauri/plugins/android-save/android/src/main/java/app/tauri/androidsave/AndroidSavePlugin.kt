@@ -729,7 +729,9 @@ class AndroidSavePlugin(private val activity: Activity) : Plugin(activity) {
     private fun isAllowedSecureKey(key: String): Boolean =
         key == "telegram-backup-token" ||
             key == "telegram-backup-extra-tokens" ||
-            key == "backup-passphrase"
+            key == "backup-passphrase" ||
+            key == "auth-db-key" ||
+            key == "auth-device"
 
     private val securePrefs: SharedPreferences by lazy { openSecurePrefs() }
 

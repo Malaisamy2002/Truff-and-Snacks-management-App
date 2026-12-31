@@ -18,11 +18,27 @@ import {
   googleSignIn,
   isConfigured,
   sendRecoveryCode,
+  type GoogleIdentity,
 } from "@/lib/auth/google";
 import { setActor, watchActivity } from "@/lib/auth/activity";
 import { setRole, takeInterrupted } from "@/lib/auth/permissions";
 import { holdLockedKeys, isolate } from "@/lib/auth/isolate";
+import {
+  checkNotRemoved,
+  codeSignIn,
+  isEnrolled,
+  join,
+  pullIfEnrolled,
+  savePassword as storePassword,
+  shareOwnerSecret,
+  staffMayEnter,
+  syncMessage,
+} from "@/lib/auth/link";
+import { isAndroid, isDesktop } from "@/lib/desktop";
+import { secretStore } from "@/lib/auth/secure-store";
+import { LostKeyError } from "@/lib/auth/vault";
 import { PinPrompt } from "./PinPrompt";
+import { SetupScreen } from "./SetupScreen";
 import { MIN_LENGTH, passwordProblem } from "@/lib/auth/password";
 
 const AuthContext = createContext<{
@@ -158,13 +174,29 @@ function LockScreen({ onEnter }: { onEnter: (s: Session) => void }) {
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(Date.now);
 
-  const reload = () => accounts.users().toArray().then(setList);
+  const [lost, setLost] = useState(false);
+  const reload = () => accounts.allUsers().then(setList);
+  /** Login data is unlocked before anything reads or pulls it. */
+  const start = async () => {
+    // Browser and test runs have no secure storage, so stay unencrypted.
+    if (isDesktop() || isAndroid()) await accounts.unlockUsers(secretStore);
+    await reload();
+    await pullIfEnrolled();
+    await reload();
+  };
+  const sync = () =>
+    void start().catch((e) =>
+      e instanceof LostKeyError ? setLost(true) : setError(syncMessage(e)),
+    );
   useEffect(() => {
     ref.current?.showModal();
-    void reload();
+    // Pull when the lock screen opens (also app start) and on reconnect.
+    sync();
+    window.addEventListener("online", sync);
     const release = isolate(ref.current!, holdLockedKeys);
     return () => {
       release();
+      window.removeEventListener("online", sync);
       abort.current?.abort();
     };
   }, []);
@@ -175,7 +207,7 @@ function LockScreen({ onEnter }: { onEnter: (s: Session) => void }) {
     try {
       await work();
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
+      const message = syncMessage(e);
       // Pressing Cancel is not an error.
       if (message !== "Cancelled.") setError(message);
     } finally {
@@ -200,9 +232,10 @@ function LockScreen({ onEnter }: { onEnter: (s: Session) => void }) {
       if (step.kind !== "codes") return;
       let { idToken } = step;
       if (!idToken) {
+        const owner = await accounts.getUser(step.done.userId);
         const who = await askGoogle();
-        if (who.email !== CONFIG.ownerEmail)
-          throw new Error("Use the Owner's Google account.");
+        if (who.email !== owner?.email)
+          throw new Error("Use your own Google account.");
         idToken = who.idToken;
         setStep({ ...step, idToken });
       }
@@ -216,20 +249,48 @@ function LockScreen({ onEnter }: { onEnter: (s: Session) => void }) {
     onEnter(done);
   };
 
-  const withGoogle = () =>
+  const enterChecked = async (done: Session) => {
+    await checkNotRemoved();
+    if (done.role === "staff" && !(await staffMayEnter()))
+      throw new Error(
+        "Connect to the internet to refresh users. Check the device clock too.",
+      );
+    onEnter(done);
+  };
+
+  const continueWith = async (who: GoogleIdentity) => {
+    // A new device needs the list; an existing one can carry on without it.
+    await join(who.idToken, who.email).catch((e) => {
+      if (!hasOwner) throw e;
+      toast.warning(syncMessage(e));
+    });
+    await checkNotRemoved();
+    const all = await accounts.allUsers();
+    let user: AuthUser;
+    if (all.some((u) => u.role === "owner"))
+      user = await accounts.userForGoogle(who);
+    else if (who.email === CONFIG.ownerEmail)
+      user = await accounts.createOwner(who);
+    else throw new Error("Only the Owner can set up this device.");
+    await reload();
+    setText("");
+    // First time, or the Owner signing in again (new password allowed).
+    if (!user.password_hash || user.role === "owner")
+      setStep({ kind: "password", user, idToken: who.idToken });
+    else await enterChecked(accounts.session(user));
+  };
+  const withGoogle = () => run(async () => continueWith(await askGoogle()));
+
+  /** The accounts cannot be read, so the main Owner starts them again. */
+  const resetLogin = () =>
     run(async () => {
       const who = await askGoogle();
-      let user: AuthUser;
-      if (hasOwner) user = await accounts.userForGoogle(who);
-      else if (who.email === CONFIG.ownerEmail)
-        user = await accounts.createOwner(who);
-      else throw new Error("Only the Owner can set up this device.");
+      if (who.email !== CONFIG.ownerEmail)
+        throw new Error("Only the main Owner can reset login.");
+      await accounts.resetLogin(secretStore);
       await reload();
-      setText("");
-      // First time, or the Owner signing in again (new password allowed).
-      if (!user.password_hash || user.role === "owner")
-        setStep({ kind: "password", user, idToken: who.idToken });
-      else onEnter(accounts.session(user));
+      setLost(false);
+      await continueWith(who);
     });
 
   const savePassword = (user: AuthUser, idToken?: string) =>
@@ -237,19 +298,39 @@ function LockScreen({ onEnter }: { onEnter: (s: Session) => void }) {
       const problem = passwordProblem(text, user.role);
       if (problem) throw new Error(problem);
       if (text !== again) throw new Error("The passwords do not match.");
-      await accounts.setPassword(user.id, text);
+      // After a code sign-in there is no Google token yet.
+      let token = idToken;
+      if (!token && (await isEnrolled())) {
+        const who = await askGoogle();
+        if (who.email !== user.email)
+          throw new Error("Use your own Google account.");
+        token = who.idToken;
+        setStep({ kind: "password", user, idToken: token });
+      }
+      await storePassword(token, user.id, text);
       setText("");
       setAgain("");
       const done = accounts.session(user);
-      if (user.role !== "owner") return onEnter(done);
+      if (user.role !== "owner") return enterChecked(done);
       const codes = await accounts.issueCodes(user.id);
+      if (token)
+        await shareOwnerSecret(async () => token, user.id, "codes").catch((e) =>
+          toast.warning(
+            `New codes were not shared, so they may stop working. ${syncMessage(e)}`,
+          ),
+        );
       let sent = false;
-      if (idToken)
-        sent = await sendRecoveryCode(idToken, codes.recovery).then(
+      if (token)
+        sent = await sendRecoveryCode(token, codes.recovery).then(
           () => true,
           () => false,
         );
-      setStep({ kind: "codes", codes: { ...codes, sent }, idToken, done });
+      setStep({
+        kind: "codes",
+        codes: { ...codes, sent },
+        idToken: token,
+        done,
+      });
     });
 
   const others = list?.filter((u) => u.active && u.password_hash) ?? [];
@@ -266,7 +347,7 @@ function LockScreen({ onEnter }: { onEnter: (s: Session) => void }) {
   const signIn = () =>
     run(async () => {
       try {
-        onEnter(await accounts.passwordLogin(selected, text));
+        await enterChecked(await accounts.passwordLogin(selected, text));
       } finally {
         setNow(Date.now());
         await reload();
@@ -274,8 +355,8 @@ function LockScreen({ onEnter }: { onEnter: (s: Session) => void }) {
     });
   const useCode = () =>
     run(async () => {
-      const found = await accounts.codeLogin(text);
-      const user = (await accounts.users().get(found.userId))!;
+      const found = await codeSignIn(text, selected);
+      const user = (await accounts.getUser(found.userId))!;
       setText("");
       setStep({ kind: "password", user });
     });
@@ -316,16 +397,40 @@ function LockScreen({ onEnter }: { onEnter: (s: Session) => void }) {
         <PitchPanel compact={step.kind !== "login" || !!selected} />
         <main className="relative -mt-6 rounded-t-3xl bg-background px-6 pb-8 pt-7 md:mt-0 md:flex md:items-center md:rounded-none">
           <div className="mx-auto flex w-full max-w-sm flex-col gap-3">
-            {!isConfigured() ? (
-              <p
-                role="alert"
-                className="rounded-xl border border-amber-500/60 bg-amber-500/10 p-3"
-              >
-                Sign-in is not ready in this copy of the app. Ask the Owner to
-                install a copy with Google sign-in set up.
-              </p>
+            {lost && isConfigured() ? (
+              <>
+                <h2 className="text-xl font-semibold">Reset login</h2>
+                <p className="text-sm">
+                  This device's login key is missing or wrong. The main Owner
+                  must sign in with Google to reset login.
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  The accounts saved on this device are removed. Bookings and
+                  sales are not touched.
+                </p>
+                <Button size="lg" disabled={busy} onClick={resetLogin}>
+                  Reset with Google
+                </Button>
+                {devicePanel}
+              </>
             ) : list === null ? (
-              <p>Loading…</p>
+              error ? (
+                <Button
+                  onClick={() => {
+                    setError("");
+                    sync();
+                  }}
+                >
+                  Try again
+                </Button>
+              ) : (
+                <p>Loading…</p>
+              )
+            ) : !isConfigured() ? (
+              <SetupScreen
+                hasUsers={list.length > 0}
+                onDone={() => void reload()}
+              />
             ) : step.kind === "login" ? (
               <>
                 <h2 className="text-xl font-semibold">
@@ -509,6 +614,7 @@ function LockScreen({ onEnter }: { onEnter: (s: Session) => void }) {
                   />
                   Show password
                 </label>
+                {devicePanel}
                 <Button
                   disabled={busy}
                   onClick={() => savePassword(step.user, step.idToken)}
@@ -531,7 +637,9 @@ function LockScreen({ onEnter }: { onEnter: (s: Session) => void }) {
                   step.user.codes_saved !== false && (
                     <Button
                       variant="ghost"
-                      onClick={() => onEnter(accounts.session(step.user))}
+                      onClick={() =>
+                        run(() => enterChecked(accounts.session(step.user)))
+                      }
                     >
                       Keep my old password and codes
                     </Button>
